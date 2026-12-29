@@ -3,7 +3,10 @@ import { readFileSync } from "node:fs";
 
 test.skip(process.env.KANBAN_SHARING_E2E !== "1" || process.env.PLAYWRIGHT_BASE_URL !== "http://localhost:8003", "Requires the disposable Part 20 browser fixture on localhost:8003");
 type Sessions = Record<string, { id: number; cookie: Parameters<BrowserContext["addCookies"]>[0][number] }>;
-function sessions(): Sessions { return JSON.parse(readFileSync("../.vercel/part20-sessions.json", "utf8")); }
+function sessions(project: string): Sessions {
+  const all = JSON.parse(readFileSync('../.vercel/part20-sessions.json', 'utf8')) as Sessions;
+  return Object.fromEntries(['owner', 'first', 'second'].map(role => [role, all[`sharing-${project}-${role}`]]));
+}
 async function invite(owner: Page, email: string) {
   await owner.getByLabel("Google email to invite").fill(email);
   await owner.getByRole("button", { name: "Create invitation", exact: true }).click();
@@ -21,8 +24,8 @@ async function accept(member: Page, link: string, name: string) {
   await expect(member.getByRole("heading", { name: name + ".", exact: true })).toBeVisible();
   await expect(member.getByText("Shared with you", { exact: true })).toBeVisible();
 }
-async function setup(owner: Page, context: BrowserContext, name: string) {
-  await context.addCookies([sessions().owner.cookie]);
+async function setup(owner: Page, context: BrowserContext, name: string, project: string) {
+  await context.addCookies([sessions(project).owner.cookie]);
   const response = await owner.request.post("/api/boards", { data: { name } });
   expect(response.status()).toBe(201);
   const board = await response.json();
@@ -35,11 +38,11 @@ async function setup(owner: Page, context: BrowserContext, name: string) {
 test("owner invites two people; saved cards/columns are shared, chat stays private, and links can be revoked", async ({ page, context, browser, baseURL }, testInfo) => {
   const errors: string[] = []; page.on("pageerror", error => errors.push(error.message));
   const name = `Collaboration ${testInfo.project.name} ${Date.now()}`;
-  const boardId = await setup(page, context, name);
+  const boardId = await setup(page, context, name, testInfo.project.name);
   const first = await browser.newContext({ baseURL, viewport: page.viewportSize(), extraHTTPHeaders: { Origin: baseURL! } });
   const second = await browser.newContext({ baseURL, viewport: page.viewportSize(), extraHTTPHeaders: { Origin: baseURL! } });
   try {
-    await first.addCookies([sessions().first.cookie]); await second.addCookies([sessions().second.cookie]);
+    await first.addCookies([sessions(testInfo.project.name).first.cookie]); await second.addCookies([sessions(testInfo.project.name).second.cookie]);
     const member = await first.newPage(), other = await second.newPage();
     const firstLink = await invite(page, "first@example.test");
     await page.getByRole("button", { name: "Copy link" }).click();
@@ -97,10 +100,10 @@ test("owner invites two people; saved cards/columns are shared, chat stays priva
 
 test("a member keeps conflicted drafts and loses board/chat access during a pending AI request", async ({ page, context, browser, baseURL }, testInfo) => {
   const name = `Removal ${testInfo.project.name} ${Date.now()}`;
-  const boardId = await setup(page, context, name);
+  const boardId = await setup(page, context, name, testInfo.project.name);
   const peer = await browser.newContext({ baseURL, viewport: page.viewportSize(), extraHTTPHeaders: { Origin: baseURL! } });
   try {
-    await peer.addCookies([sessions().first.cookie]); const member = await peer.newPage();
+    await peer.addCookies([sessions(testInfo.project.name).first.cookie]); const member = await peer.newPage();
     await accept(member, await invite(page, "first@example.test"), name);
     await page.getByRole("button", { name: "Done", exact: true }).click();
     expect((await page.request.post(`/api/boards/${boardId}/operations`, { data: { operations: [

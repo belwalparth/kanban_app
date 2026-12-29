@@ -23,10 +23,12 @@ def main():
     secret = "part20-disposable-session-secret-only"
     initialize(database)
     sessions = {}
-    subjects = ['owner', 'first', 'second', *[f'allocation-{project}-{role}' for project in ('desktop', 'mobile') for role in ('owner', 'first', 'second')]]
+    subjects = ['owner', 'first', 'second', *[f'{suite}-{project}-{role}' for suite in ('allocation', 'sharing') for project in ('desktop', 'mobile') for role in ('owner', 'first', 'second')]]
     for subject in subjects:
+        role = subject.rsplit('-', 1)[-1]
+        email_name = role if subject.startswith('sharing-') else subject
         user = provision_google_user(database, issuer=GOOGLE_ISSUER, subject=f"part20-{subject}",
-                                     email=f"{subject}@example.test", display_name=f"Test {subject.rsplit('-', 1)[-1]}", email_verified=True)
+                                     email=f"{email_name}@example.test", display_name=f"Test {role}", email_verified=True)
         payload = create_session(database, user.id)
         cookie = TimestampSigner(secret).sign(b64encode(json.dumps(payload).encode())).decode()
         sessions[subject] = {"id": user.id, "cookie": {"name": SESSION_COOKIE, "value": cookie,
