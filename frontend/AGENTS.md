@@ -1,6 +1,6 @@
 # Frontend instructions
 
-Read the root `Agents.md` and `docs/Plan.md` before changes. Follow the current seven-phase upgrade in the plan. Stop for approval after each phase. Historical Part 20 behavior below remains unless superseded here.
+Read the root `Agents.md` and `docs/Plan.md` before changes. Follow the current seven-phase upgrade in the plan. The user reordered Phase 6 ahead of Phase 5; review `docs/PHASE6_DESIGN.md` and wait for wireframe approval before UI implementation. Stop for approval after each phase. Historical Part 20 behavior below remains unless superseded here.
 
 ## Part 20 collaboration behavior
 
