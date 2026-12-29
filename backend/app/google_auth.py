@@ -1,4 +1,5 @@
 import asyncio
+import json
 import logging
 import secrets
 import sqlite3
@@ -22,6 +23,8 @@ from app.database import (GOOGLE_ISSUER, consume_login_attempt, get_database_pat
 router = APIRouter(prefix="/auth/google", tags=["auth"])
 BINDING_COOKIE = "kanban_oauth_browser"
 BINDING_PATH = "/api/auth/google"
+GOOGLE_CLOCK_LEEWAY_SECONDS = 30
+logger = logging.getLogger('kanban.auth')
 
 
 def create_google_client(settings: AuthSettings):
@@ -82,14 +85,16 @@ async def callback(request: Request):
     code = request.query_params.get("code")
     if not code:
         return login_result(request, "invalid")
+    stage = 'token_exchange'
     try:
         async with asyncio.timeout(25):
             token = await google.fetch_access_token(
                 redirect_uri=request.app.state.auth_settings.callback_url,
                 code=code, code_verifier=attempt["code_verifier"],
             )
+            stage = 'id_token_validation'
             claims = await google.parse_id_token(
-                token, nonce=attempt["nonce"], claims_cls=CodeIDToken, leeway=0,
+                token, nonce=attempt["nonce"], claims_cls=CodeIDToken, leeway=GOOGLE_CLOCK_LEEWAY_SECONDS,
                 claims_options={
                     "iss": {"essential": True, "values": [GOOGLE_ISSUER, "accounts.google.com"]},
                     "aud": {"essential": True, "value": request.app.state.auth_settings.client_id},
@@ -102,7 +107,14 @@ async def callback(request: Request):
             profile = {key: claims.get(claim) if isinstance(claims.get(claim), str) else None
                        for key, claim in (("email", "email"), ("display_name", "name"))}
             profile["email_verified"] = claims.get("email_verified") is True
-    except (httpx.HTTPError, AuthlibBaseError, JoseError, TimeoutError, ValueError, KeyError, TypeError):
+    except (httpx.HTTPError, AuthlibBaseError, JoseError, TimeoutError, ValueError, KeyError, TypeError) as error:
+        # Exception messages and provider responses can contain credentials or tokens.
+        claim = getattr(error, 'claim', None)
+        safe_claim = claim if claim in ('iss', 'aud', 'sub', 'iat', 'exp', 'nbf', 'nonce', 'azp', 'at_hash', 'auth_time', 'amr') else None
+        logger.warning(json.dumps({'event': 'google_auth_failure', 'stage': stage,
+                                   'error_type': type(error).__name__,
+                                   'claim': safe_claim,
+                                   'request_id': getattr(request.state, 'request_id', None)}))
         return login_result(request, "failed")
     try:
         user = await run_in_threadpool(provision_google_user, get_database_path(request),

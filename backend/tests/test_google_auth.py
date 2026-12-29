@@ -160,13 +160,33 @@ def test_invalid_signed_claims_rejected_without_creating_users(google_app, claim
         assert db.execute("SELECT count(*) FROM users").fetchone()[0] == 0
 
 
+@pytest.mark.parametrize(('claim', 'offset', 'accepted'), [('iat', 5, True), ('iat', 300, False), ('exp', -120, False)])
+def test_google_token_clock_skew_is_bounded(google_app, claim, offset, accepted):
+    client, data, _, _ = google_app
+    params = start(client, data)
+    data['claims'] = {claim: int(time.time()) + offset}
+    result = finish(client, params)
+    assert result.headers['location'] == ('/' if accepted else '/?auth_error=failed')
+    assert client.get('/api/auth/session').status_code == (200 if accepted else 401)
+
+
 @pytest.mark.parametrize("failure", ["signature", "network", "timeout", "provider", "missing-token"])
-def test_provider_or_signature_failure_consumes_attempt_without_login(google_app, failure):
+def test_provider_or_signature_failure_consumes_attempt_without_login(google_app, failure, caplog):
     client, data, path, _ = google_app
     params = start(client, data)
     binding = client.cookies.get(BINDING_COOKIE)
     data["failure"] = failure
     assert finish(client, params).headers["location"] == "/?auth_error=failed"
+    events = [json.loads(record.message) for record in caplog.records if record.name == 'kanban.auth']
+    assert len(events) == 1
+    assert events[0]['event'] == 'google_auth_failure'
+    assert events[0]['stage'] == ('id_token_validation' if failure in ('signature', 'missing-token') else 'token_exchange')
+    assert events[0]['error_type']
+    assert set(events[0]) == {'event', 'stage', 'error_type', 'claim', 'request_id'}
+    assert events[0]['claim'] is None
+    serialized = json.dumps(events)
+    for private in ('sensitive provider message', 'provider-access-token', 'test-google-secret', data['nonce']):
+        assert private not in serialized
     client.cookies.set(BINDING_COOKIE, binding)
     assert finish(client, params).headers["location"] == "/?auth_error=invalid"
     assert data["tokens"] == 1
