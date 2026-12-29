@@ -9,6 +9,7 @@ export const test = base.extend<{ boardMock: void; boardStore: { state: BoardSta
     await provide({ state: { revision: 0, board: { columns: structuredClone(DEFAULT_COLUMNS) } }, name: "Project board", additional: new Map() });
   },
   boardMock: [async ({ page, boardStore }, use) => {
+    await page.route('**/api/boards/*/undo-state', route => route.fulfill({ json: { undo: null, redo: null } }));
     await page.route("**/api/boards", async route => {
       if (route.request().method() === "POST") {
         const { name } = route.request().postDataJSON();

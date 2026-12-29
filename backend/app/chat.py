@@ -86,7 +86,7 @@ async def answer_chat(request: ChatRequest, user: User, path: Database, ai: Open
 
     if proposed.board is not None and contents(proposed.board) != contents(snapshot.board):
         try:
-            saved = await run_in_threadpool(update_board, BoardState(revision=snapshot.revision, board=proposed.board), user, path, board_id)
+            saved = await run_in_threadpool(update_board, BoardState(revision=snapshot.revision, board=proposed.board), user, path, board_id, source='assistant')
         except ValidationError:
             raise HTTPException(502, 'AI proposed an invalid operation batch; no changes were saved') from None
         return ChatResponse(reply=proposed.reply, updated=True, state=saved)

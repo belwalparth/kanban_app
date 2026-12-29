@@ -25,7 +25,7 @@ def write_initial_board(db, board_id, owner_id, board: Board, revision=0, *, act
                (board_id, revision, active))
 
 
-def read_normalized(db, board_id) -> BoardState:
+def read_normalized(db, board_id, *, include_history=False) -> BoardState:
     row = db.execute('SELECT revision FROM boards WHERE id = ?', (board_id,)).fetchone()
     columns = [dict(r, cards=[]) for r in db.execute(
         'SELECT id,title,version FROM board_columns WHERE board_id = ? ORDER BY position', (board_id,))]
@@ -45,7 +45,9 @@ def read_normalized(db, board_id) -> BoardState:
         LEFT JOIN google_identities g ON g.user_id = u.id WHERE b.id = ? ORDER BY u.id''', (board_id,)):
         name = (person['display_name'] or '').strip()
         people.append(dict(user_id=person['id'], name=name if name and '@' not in name else f"Member {person['id']}", role=person['role']))
-    return BoardState(revision=row['revision'], board=Board(columns=columns), people=people)
+    latest = db.execute('SELECT group_id FROM board_events WHERE board_id = ? ORDER BY seq DESC LIMIT 1', (board_id,)).fetchone() if include_history else None
+    return BoardState(revision=row['revision'], board=Board(columns=columns), people=people,
+                      change_group_id=latest['group_id'] if latest else None)
 
 
 def contents(board):

@@ -65,7 +65,7 @@ Run from `frontend/`:
 - `npm run lint`: ESLint CLI; Next.js no longer runs lint as part of its build.
 - `npm run test:e2e`: Playwright tests; requires a running app and installed Chromium/Chrome.
 
-Current validation and manual checks are in `docs/HARDENING_PHASE3.md` and `docs/GOOGLE_SIGN_IN.md`; prior parts document earlier milestones. The hardening source requires schema 8 and its matching backend; its deployment is pending explicit approval. The last recorded production release uses schema 4; real Google collaboration acceptance remains pending.
+Current validation and manual checks are in `docs/HARDENING_PHASE4.md` and `docs/GOOGLE_SIGN_IN.md`; prior parts document earlier milestones. The hardening source requires schema 9 and its matching backend; its deployment is pending explicit approval. The last recorded production release uses schema 4; real Google collaboration acceptance remains pending.
 
 ## Change conventions
 
@@ -112,3 +112,13 @@ Assignment selections save in the same typed batch as card creation/text/movemen
 BoardSettings uses a native dialog and explicit confirmation for leave/delete/transfer. Delete and transfer send the loaded revision; a conflict requires a fresh settings load and another confirmation. Transfer targets current members, keeps the old owner as a member and revokes pending invites. Role/access changes clear obsolete board/chat state. Read-only member names come with the board; sharing emails/invitations remain owner-only.
 
 The disposable sharing browser fixture now runs in CI with synthetic sessions; never reuse real cookies or print its session file. Phase 3 records departure audit events; the history panel and undo/redo are Phase 4. Stop for approval after Phase 3 verification/commit.
+
+## Phase 4 history and undo
+
+Board responses include the latest canonical `change_group_id`; GET and mutation responses agree at the same revision. `history-api.ts` reads paginated board/card history, deleted cards and per-user undo availability. Undo/redo POST the specific current incarnation's group ID, preventing uncertain retries from undoing another step. All writes/restores/undo use useBoard's shared mutation guard and canonical response path.
+
+HistoryPanel is an on-demand native dialog styled as a side panel. It shows sanitized actor names, operation/source/time, full before/after text, per-card filtering, older pages and versioned restoration. Handle 401/404 on pagination as well as first load; clear inaccessible history with the board. Close remains available after a failed conflict reload; blocked writes require Reload board. History locks board navigation until dismissed.
+
+Keyboard shortcuts ignore inputs, textareas, selects, editable content and open card drafts. Delete notices target the saved group, not whichever action is newest later. Assistant deletions label the undo as the entire assistant change. ChatSidebar must call onSettled after persisting reply/error/draft memory, so queued navigation cannot unmount it first. Keep that completion contract if changing assistant code in Phase 5.
+
+Card/column mutations are undoable; board/access management is audited without undoable permission grants. New user actions clear redo; another user's work does not change your stack but may conflict on affected data. Existing pre-history card edits are not invented. The assistant still uses its transitional complete-board adapter until Phase 5. Stop after Phase 4 verification/commit for approval.

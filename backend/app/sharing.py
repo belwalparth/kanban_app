@@ -57,6 +57,8 @@ def create_invitation(board_id: BoardId, data: InvitationEmail, user: CurrentUse
             raise HTTPException(status_code=409, detail="This email already has access or a pending invitation")
         row = db.execute("""INSERT INTO board_invitations (board_id, email, token_hash, expires_at)
             VALUES (?, ?, ?, ?) RETURNING *""", (board_id, data.email, hash_login_value(token), now + INVITATION_LIFETIME)).fetchone()
+        append_event(db, board_id, user.id, 'create_invitation', None, {'invitation_id': row['id']}, uuid.uuid4().hex)
+        db.execute('UPDATE boards SET revision = revision + 1 WHERE id = ?', (board_id,))
         db.commit()
     return {**invitation_metadata(row), "link": f"{request.app.state.auth_settings.base_url}/#invite={token}"}
 
@@ -77,8 +79,11 @@ def revoke_invitation(board_id: BoardId, invitation_id: BoardId, user: CurrentUs
     with connection(path) as db:
         begin_write(db, path)
         check_board_access(db, path, board_id, user.id, owner=True)
-        db.execute("UPDATE board_invitations SET revoked_at = ? WHERE id = ? AND board_id = ? AND revoked_at IS NULL",
-                   (int(time.time()), invitation_id, board_id))
+        row = db.execute("UPDATE board_invitations SET revoked_at = ? WHERE id = ? AND board_id = ? AND revoked_at IS NULL RETURNING id",
+                         (int(time.time()), invitation_id, board_id)).fetchone()
+        if row:
+            append_event(db, board_id, user.id, 'revoke_invitation', {'invitation_id': row['id'], 'revoked': False}, {'invitation_id': row['id'], 'revoked': True}, uuid.uuid4().hex)
+            db.execute('UPDATE boards SET revision = revision + 1 WHERE id = ?', (board_id,))
         db.commit()
     return Response(status_code=204)
 
@@ -217,6 +222,7 @@ def accept_invitation(data: InvitationToken, user: CurrentUser, path: DatabasePa
                    (user.id, now, invite["id"]))
         if new_membership:
             db.execute('UPDATE boards SET revision = revision + 1 WHERE id = ?', (board['id'],))
+            append_event(db, board['id'], user.id, 'join_board', None, {'user_id': user.id}, uuid.uuid4().hex)
         revision = db.execute('SELECT revision FROM boards WHERE id = ?', (board['id'],)).fetchone()['revision']
         db.commit()
     return {"id": board["id"], "name": board["name"], "revision": revision, "role": "member"}

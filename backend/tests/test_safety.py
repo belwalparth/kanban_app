@@ -121,7 +121,10 @@ def test_older_and_contract_incompatible_schema_are_rejected(store):
         db.commit()
     with pytest.raises(RuntimeError, match='migration'):
         check_schema(store)
-    migrate(store)
+    # Restore the deliberately removed ledger entry; the physical schema was never downgraded.
+    with connection(store) as db:
+        db.execute('INSERT INTO schema_migrations (version) VALUES (?)', (max(SCHEMA_VERSIONS),))
+        db.commit()
     with connection(store) as db:
         db.execute('UPDATE schema_compatibility SET minimum_app_schema = ?', (max(SCHEMA_VERSIONS) + 1,))
         db.commit()

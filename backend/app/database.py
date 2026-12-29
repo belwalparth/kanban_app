@@ -16,7 +16,7 @@ from app.models import Board, User, MAX_CARD_TITLE, MAX_CARD_DETAILS, MAX_CARD_I
 SEED_PATH = Path(__file__).with_name("seed.json")
 Database = Path | str
 GOOGLE_ISSUER = "https://accounts.google.com"
-SCHEMA_VERSIONS = (1, 2, 3, 4, 5, 6, 7, 8)
+SCHEMA_VERSIONS = (1, 2, 3, 4, 5, 6, 7, 8, 9)
 REQUEST_DATABASES = ContextVar('request_databases', default=None)
 
 
@@ -161,7 +161,7 @@ def verify_schema_contract(db, *, events=True) -> None:
     db.execute('SELECT board_id,card_id,user_id,assigned_by,assigned_at FROM card_assignees LIMIT 0')
     db.execute('SELECT board_id,source_revision,active FROM normalized_boards LIMIT 0')
     if events:
-        db.execute('SELECT id,board_id,seq,actor_id,source,group_id,operation,before_json,after_json,created_at FROM board_events LIMIT 0')
+        db.execute('SELECT id,board_id,seq,actor_id,source,group_id,operation,before_json,after_json,created_at,action,related_group_id,entity_type,entity_id FROM board_events LIMIT 0')
 
 
 def migrate(target: Database, *, expand_only=False) -> None:
@@ -225,7 +225,7 @@ def initialize(path: Database, *, demo: bool = True) -> None:
             elif versioned:
                 versions = [row["version"] for row in db.execute("SELECT version FROM schema_migrations").fetchall()]
                 if versions and sorted(versions) == list(range(1, max(versions) + 1)) and max(versions) < max(SCHEMA_VERSIONS):
-                    suffix = {1: ".pre-oauth.db", 2: ".pre-multiple-boards.db", 3: ".pre-sharing.db", 4: '.pre-safety.db', 7: '.pre-allocation.db'}.get(max(versions), '.pre-normalization.db')
+                    suffix = {1: ".pre-oauth.db", 2: ".pre-multiple-boards.db", 3: ".pre-sharing.db", 4: '.pre-safety.db', 7: '.pre-allocation.db', 8: '.pre-history.db'}.get(max(versions), '.pre-normalization.db')
                     backup = Path(str(path) + suffix)
                     if backup.exists():
                         raise RuntimeError("Upgrade backup already exists; migrate explicitly with a new backup path")
@@ -262,6 +262,9 @@ def ensure_initial_board(db, path: Database, user_id: int, seed: Board) -> None:
         row = db.execute("INSERT INTO boards (user_id, board_json) VALUES (?, ?) RETURNING id", (user_id, board_value(seed, path))).fetchone()
         from app.normalization import write_initial_board
         write_initial_board(db, row['id'], user_id, seed)
+        from app.events import append_event
+        import uuid
+        append_event(db, row['id'], user_id, 'create_board', None, {'id': row['id']}, uuid.uuid4().hex)
 
 
 def get_database_path(request: Request) -> Database:

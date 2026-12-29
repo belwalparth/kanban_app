@@ -3,12 +3,13 @@
 import { useEffect, useLayoutEffect, useRef, useState, type FormEvent } from "react";
 import type { ChatMemory, ChatMessage, ChatResult } from "@/lib/chat-api";
 
-export function ChatSidebar({ open, onClose, pending, disabled, onSend, initialMemory, onMemoryChange }: {
+export function ChatSidebar({ open, onClose, pending, disabled, onSend, onSettled, initialMemory, onMemoryChange }: {
   open: boolean;
   onClose: () => void;
   pending: boolean;
   disabled: boolean;
   onSend: (message: string, history: ChatMessage[]) => Promise<ChatResult>;
+  onSettled: () => void;
   initialMemory?: ChatMemory;
   onMemoryChange?: (memory: ChatMemory) => void;
 }) {
@@ -56,6 +57,7 @@ export function ChatSidebar({ open, onClose, pending, disabled, onSend, initialM
       }
     } finally {
       locked.current = false;
+      onSettled();
       if (mounted.current && dialogRef.current?.open) input.current?.focus();
     }
   }

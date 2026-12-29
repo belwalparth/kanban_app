@@ -62,6 +62,7 @@ class BoardState(StrictModel):
     revision: Annotated[int, Field(ge=0)]
     board: Board
     people: list[BoardPerson] = Field(default_factory=list)
+    change_group_id: str | None = None
 
 
 class BoardName(StrictModel):

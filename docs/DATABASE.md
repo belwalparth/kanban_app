@@ -1,5 +1,13 @@
 # Database design
 
+## Phase 4 history contract
+
+Current source requires schema 9. `board_events` adds action (apply/undo/redo), related root group ID and indexed entity type/ID. Every typed operation records before/after snapshots in its transaction, with server-created groups and source/actor. Card snapshots retain IDs, versions, assignments, timestamps and neighboring card IDs for stable inverse moves. History pages order by descending sequence; per-card lookups use the entity index.
+
+Undo stacks are derived per actor/board from grouped metadata; no history is erased or rewritten. Undo/redo call the same typed operation engine and append new events. Expected action incarnations prevent repeated HTTP requests from stepping twice. Semantic values/version chains reject other actors' changes, including edit-then-revert; one's own undone later steps can advance versions safely. Neighbor anchors preserve other cards' order and refuse missing/reversed anchors. Restores filter former members.
+
+Database triggers reject event edits/deletes while the board exists. Explicit whole-board deletion may cascade. The only update exception is foreign-key anonymization of a deleted account's actor reference, with every other event field identical. Older Phase 3 events/payloads are retained and card references indexed; earlier card history is not fabricated. Floor 9 refuses older writers that omit full history. See [Phase 4 release notes](HARDENING_PHASE4.md). Earlier sections below describe previous releases.
+
 ## Phase 3 allocation contract
 
 Current source requires schema 8. Cards expose multiple `assignee_ids`; reads include a safe owner/member `people` list without emails. The owner-only sharing management list remains private. Assignment changes use the existing card-version operation transaction. Board-row locks serialize assignment with membership changes in PostgreSQL; SQLite uses its write transaction.

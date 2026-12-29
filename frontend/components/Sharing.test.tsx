@@ -16,6 +16,7 @@ vi.mock("@/lib/chat-api", () => ({ sendChat: vi.fn() }));
 const token = "a".repeat(43);
 const pending = { id: 3, email: "guest@example.test", expires_at: 2000000000, status: "pending" as const };
 
+vi.mock('@/lib/history-api', async original => ({ ...await original<typeof import('@/lib/history-api')>(), getUndoState: vi.fn() }));
 beforeEach(() => {
   vi.resetAllMocks(); sessionStorage.clear(); resetBoardServer();
   vi.mocked(getSession).mockResolvedValue({ id: 1, username: "Owner" });

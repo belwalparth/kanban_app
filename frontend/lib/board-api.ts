@@ -2,10 +2,10 @@ import type { Column } from "./board";
 import { deriveOperations, type Operation } from './operations';
 
 export type BoardPerson = { user_id: number; name: string; role: 'owner' | 'member' };
-export type BoardState = { revision: number; board: { columns: Column[] }; people?: BoardPerson[] };
+export type BoardState = { revision: number; board: { columns: Column[] }; people?: BoardPerson[]; change_group_id?: string | null };
 export type BoardSummary = { id: number; name: string; revision: number; role?: "owner" | "member" };
 export class BoardApiError extends Error {
-  constructor(public status: number, public retryAfter?: string | null, public current?: unknown) { super("Board request failed"); }
+  constructor(public status: number, public retryAfter?: string | null, public current?: unknown, public reason?: string) { super("Board request failed"); }
 }
 export function rateLimitMessage(error: BoardApiError) {
   const seconds = Number(error.retryAfter);
@@ -45,7 +45,7 @@ export async function applyOperations(boardId: number, operations: Operation[]):
   });
   if (!response.ok) {
     const detail = response.status === 409 ? (await response.json()).detail : undefined;
-    throw new BoardApiError(response.status, response.headers.get('Retry-After'), detail?.current);
+    throw new BoardApiError(response.status, response.headers.get('Retry-After'), detail?.current, typeof detail?.message === 'string' ? detail.message : undefined);
   }
   return response.json();
 }

@@ -23,7 +23,7 @@ def main():
     secret = "part20-disposable-session-secret-only"
     initialize(database)
     sessions = {}
-    subjects = ['owner', 'first', 'second', *[f'{suite}-{project}-{role}' for suite in ('allocation', 'sharing') for project in ('desktop', 'mobile') for role in ('owner', 'first', 'second')]]
+    subjects = ['owner', 'first', 'second', *[f'{suite}-{project}-{role}' for suite in ('allocation', 'sharing', 'history') for project in ('desktop', 'mobile') for role in ('owner', 'first', 'second')]]
     for subject in subjects:
         role = subject.rsplit('-', 1)[-1]
         email_name = role if subject.startswith('sharing-') else subject

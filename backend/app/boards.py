@@ -1,5 +1,6 @@
 from typing import Annotated
 import time
+import uuid
 
 from fastapi import APIRouter, Depends, HTTPException, Path
 from pydantic import ValidationError
@@ -9,6 +10,7 @@ from app.database import Database, begin_write, begin_read, board_value, connect
 from app.models import BoardName, BoardRename, BoardState, BoardSummary, User
 from app.normalization import empty_board, write_initial_board, read_normalized
 from app.operations import OperationBatch, diff_boards
+from app.events import append_event, card_snapshot, column_snapshot
 
 router = APIRouter(tags=["board"])
 CurrentUser = Annotated[User, Depends(require_user)]
@@ -48,10 +50,10 @@ def read_board(user: User, path: Database, board_id: int | None = None) -> Board
     with connection(path) as db:
         begin_read(db, path)
         check_board_access(db, path, board_id, user.id, lock=False)
-        return read_normalized(db, board_id)
+        return read_normalized(db, board_id, include_history=True)
 
 
-def update_board(state: BoardState, user: User, path: Database, board_id: int | None = None) -> BoardState:
+def update_board(state: BoardState, user: User, path: Database, board_id: int | None = None, *, source='user') -> BoardState:
     # Transitional assistant adapter. Manual clients use typed operations without a board revision precondition.
     if board_id is None:
         board_id = resolve_board_id(user, path)
@@ -65,8 +67,8 @@ def update_board(state: BoardState, user: User, path: Database, board_id: int | 
         if not operations:
             db.execute('UPDATE boards SET revision = revision + 1 WHERE id = ?', (board_id,))
             db.commit()
-            return read_normalized(db, board_id)
-        result = apply_in_transaction(db, path, board_id, user, OperationBatch(operations=operations))
+            return read_normalized(db, board_id, include_history=True)
+        result = apply_in_transaction(db, path, board_id, user, OperationBatch(operations=operations), source=source)
         db.commit()
         return result
 
@@ -95,7 +97,11 @@ def compact_column(db, board_id, column_id):
         db.execute('UPDATE cards SET position = ? WHERE board_id = ? AND id = ?', (index, board_id, row['id']))
 
 
-def apply_in_transaction(db, path, board_id, user, batch):
+def apply_in_transaction(db, path, board_id, user, batch, *, source='user', action='apply', related_group_id=None):
+    group_id = uuid.uuid4().hex
+    def record(op, before, after):
+        append_event(db, board_id, user.id, op.type, before, after, group_id,
+                     source=source, action=action, related_group_id=related_group_id)
     columns = {r['id']: dict(r) for r in db.execute('SELECT * FROM board_columns WHERE board_id = ?', (board_id,))}
     initial = {r['id']: dict(r) for r in db.execute('SELECT * FROM cards WHERE board_id = ?', (board_id,))}
     for card in initial.values():
@@ -119,8 +125,10 @@ def apply_in_transaction(db, path, board_id, user, batch):
     now = int(time.time())
     for op in batch.operations:
         if op.type == 'rename_column':
+            before = column_snapshot(db, board_id, op.id)
             db.execute('UPDATE board_columns SET title = ?, version = version + 1 WHERE board_id = ? AND id = ?',
                        (op.title, board_id, op.id))
+            record(op, before, column_snapshot(db, board_id, op.id))
             continue
         if op.type == 'create_card':
             if card_record(db, board_id, op.id):
@@ -128,12 +136,14 @@ def apply_in_transaction(db, path, board_id, user, batch):
             db.execute('''INSERT INTO cards (board_id,id,column_id,title,details,position,created_by,created_at,updated_at)
                 VALUES (?,?,?,?,?,0,?,?,?)''', (board_id, op.id, op.column_id, op.title, op.details, user.id, now, now))
             place_card(db, board_id, op.id, op.column_id, op.position)
+            record(op, None, card_snapshot(db, board_id, op.id))
             continue
         card = card_record(db, board_id, op.id)
         if card is None:
             raise HTTPException(404, 'Card not found; create it before referencing it')
         if (card['deleted_at'] is not None) != (op.type == 'restore_card'):
             conflict(card, 'This card is deleted' if card['deleted_at'] is not None else 'This card is already live')
+        before = card_snapshot(db, board_id, op.id)
         if op.type == 'update_card':
             db.execute('UPDATE cards SET title = ?, details = ? WHERE board_id = ? AND id = ?',
                        (op.title if op.title is not None else card['title'],
@@ -166,9 +176,12 @@ def apply_in_transaction(db, path, board_id, user, batch):
                            (board_id, op.id, op.user_id))
         db.execute('UPDATE cards SET version = version + 1, updated_at = ? WHERE board_id = ? AND id = ?',
                    (now, board_id, op.id))
+        record(op, before, card_snapshot(db, board_id, op.id))
     db.execute('UPDATE boards SET revision = revision + 1 WHERE id = ?', (board_id,))
     try:
-        return read_normalized(db, board_id)
+        result = read_normalized(db, board_id)
+        result.change_group_id = group_id
+        return result
     except ValidationError:
         raise HTTPException(422, 'Board exceeds the 1 MB size limit; shorten card text or remove cards') from None
 
@@ -212,6 +225,7 @@ def create_board(data: BoardName, user: CurrentUser, path: DatabasePath):
         row = db.execute("""INSERT INTO boards (user_id, name, board_json) VALUES (?, ?, ?)
                             RETURNING id, name, revision""", (user.id, data.name, board_value(board, path))).fetchone()
         write_initial_board(db, row['id'], user.id, board)
+        append_event(db, row['id'], user.id, 'create_board', None, {'id': row['id'], 'name': row['name']}, uuid.uuid4().hex)
         db.commit()
     return dict(row)
 
@@ -227,10 +241,12 @@ def rename_board(board_id: BoardId, data: BoardRename, user: CurrentUser, path: 
     with connection(path) as db:
         begin_write(db, path)
         check_board_access(db, path, board_id, user.id, owner=True)
+        before = dict(db.execute('SELECT id,name,revision FROM boards WHERE id = ?', (board_id,)).fetchone())
         row = db.execute("""UPDATE boards SET name = ?, revision = revision + 1
                             WHERE id = ? AND user_id = ? AND revision = ? RETURNING id, name, revision""",
                          (data.name, board_id, user.id, revision)).fetchone()
         if row is None:
             raise HTTPException(status_code=409, detail="Board changed; reload before saving")
+        append_event(db, board_id, user.id, 'rename_board', before, dict(row), uuid.uuid4().hex)
         db.commit()
     return dict(row)

@@ -1,5 +1,7 @@
 # Google sign-in (Part 13)
 
+Phase 4 adds board/card history, deleted-card restoration and per-user grouped Undo/Redo with schema 9. Google authentication and the existing local accounts/sessions are preserved. Hosted deployment remains pending separate authorization; see [Phase 4 verification](HARDENING_PHASE4.md).
+
 ## Sharing boards
 
 Phase 3 local/source behavior (schema 8): assign several current members in the card editor, filter by assignee and see initials on cards. Members can leave through Board settings; removal/leave clears assignments and access. Owners can transfer to a current member (remaining a member themselves) or delete after confirmation. Transfer revokes pending invitations. Non-owners see safe names in board data, never the email-bearing sharing list. Hosted deployment is still pending separate authorization; see [Phase 3 verification](HARDENING_PHASE3.md).

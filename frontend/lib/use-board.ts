@@ -1,7 +1,9 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { BoardApiError, rateLimitMessage, loadBoard, saveBoard, type BoardState } from "./board-api";
+import { BoardApiError, rateLimitMessage, loadBoard, saveBoard, applyOperations, type BoardState } from "./board-api";
+import { getUndoState, changeHistory, type UndoState } from './history-api';
+import type { Operation } from './operations';
 import type { Column } from "./board";
 import { sendChat, type ChatMessage, type ChatResult } from "./chat-api";
 
@@ -16,8 +18,24 @@ export function useBoard(onSessionExpired: (() => void) | undefined, boardId: nu
   const [error, setError] = useState("");
   const [attempt, setAttempt] = useState(0);
   const inFlight = useRef(false);
+  const chatAwaiting = useRef(false);
   const mounted = useRef(false);
   const version = useRef(0);
+  const lastChangeGroup = useRef<string | null>(null);
+  const [undoState, setUndoState] = useState<(UndoState & { revision: number; error?: string }) | null>(null);
+  const [historyAttempt, setHistoryAttempt] = useState(0);
+  const revision = state?.revision;
+  useEffect(() => {
+    if (revision === undefined) return;
+    let active = true;
+    getUndoState(boardId).then(status => { if (active) setUndoState({ ...status, revision }); }).catch(failure => {
+      if (!active) return;
+      if (failure instanceof BoardApiError && failure.status === 401) onSessionExpired?.();
+      if (failure instanceof BoardApiError && failure.status === 404) onAccessLost(boardId);
+      setUndoState({ undo: null, redo: null, revision, error: 'Undo status is unavailable. Reload history to try again.' });
+    });
+    return () => { active = false; };
+  }, [revision, boardId, historyAttempt, onSessionExpired, onAccessLost]);
 
   useEffect(() => {
     let active = true;
@@ -65,7 +83,7 @@ export function useBoard(onSessionExpired: (() => void) | undefined, boardId: nu
     setLoading(true);
     setAttempt((value) => value + 1);
   }
-  async function save(columns: Column[]): Promise<"saved" | "failed" | "conflict"> {
+  async function write(action: () => Promise<BoardState>): Promise<"saved" | "failed" | "conflict"> {
     if (!state || inFlight.current || loading || blocked) return "failed";
     inFlight.current = true;
     version.current += 1;
@@ -73,9 +91,10 @@ export function useBoard(onSessionExpired: (() => void) | undefined, boardId: nu
     setSaving(true);
     setError("");
     try {
-      const saved = await saveBoard({ ...state, board: { columns } }, boardId, state.board);
+      const saved = await action();
       if (!mounted.current) return "failed";
       setState(saved);
+      lastChangeGroup.current = saved.change_group_id ?? null;
       onRevisionChange(boardId, saved.revision);
       return "saved";
     } catch (failure) {
@@ -93,7 +112,7 @@ export function useBoard(onSessionExpired: (() => void) | undefined, boardId: nu
           setState(latest);
           onRevisionChange(boardId, latest.revision);
           setBlocked(false);
-          setError("This board changed elsewhere. The latest version is loaded; your edit was not saved.");
+          setError(failure.reason ? `${failure.reason} The latest board is loaded; your edit was not saved.` : "This board changed elsewhere. The latest version is loaded; your edit was not saved.");
         } catch (reloadFailure) {
           if (!mounted.current) return "failed";
           if (reloadFailure instanceof BoardApiError && reloadFailure.status === 401) onSessionExpired?.();
@@ -110,9 +129,23 @@ export function useBoard(onSessionExpired: (() => void) | undefined, boardId: nu
       if (mounted.current) { setSaving(false); onPendingChange(false); }
     }
   }
+  function save(columns: Column[]) {
+    const current = state;
+    return current ? write(() => saveBoard({ ...current, board: { columns } }, boardId, current.board)) : Promise.resolve('failed' as const);
+  }
+  const operate = (operations: Operation[]) => write(() => applyOperations(boardId, operations));
+  const undo = (groupId: string) => write(() => changeHistory(boardId, 'undo', groupId));
+  const redo = (groupId: string) => write(() => changeHistory(boardId, 'redo', groupId));
+  function finishChat() {
+    if (!chatAwaiting.current) return;
+    chatAwaiting.current = false;
+    inFlight.current = false;
+    if (mounted.current) { setChatting(false); onPendingChange(false); }
+  }
   async function chat(message: string, history: ChatMessage[]): Promise<ChatResult> {
     if (!state || inFlight.current || loading || blocked) return { error: "Wait for the board to be ready before sending." };
     inFlight.current = true;
+    chatAwaiting.current = true;
     version.current += 1;
     onPendingChange(true);
     setChatting(true);
@@ -121,6 +154,7 @@ export function useBoard(onSessionExpired: (() => void) | undefined, boardId: nu
       const response = await sendChat(state.revision, message, history, boardId);
       if (!mounted.current) return { error: "Your session has ended." };
       setState(response.state);
+      lastChangeGroup.current = response.state.change_group_id ?? null;
       onRevisionChange(boardId, response.state.revision);
       return { response };
     } catch (failure) {
@@ -160,9 +194,10 @@ export function useBoard(onSessionExpired: (() => void) | undefined, boardId: nu
         : status === 422 ? "The message couldn't be accepted. Edit it and try again."
         : "Couldn't confirm the result. Reload the board and review it before sending again." };
     } finally {
-      inFlight.current = false;
-      if (mounted.current) { setChatting(false); onPendingChange(false); }
+      // Mounted callers release after persisting the reply/draft in their UI memory.
+      if (!mounted.current) { inFlight.current = false; chatAwaiting.current = false; }
     }
   }
-  return { state, loading, saving, chatting, blocked, error, save, reload, chat };
+  return { state, loading, saving, chatting, blocked, error, save, reload, chat, finishChat, operate, undo, redo, lastChangeGroup,
+    undoState: undoState?.revision === revision ? undoState : null, reloadHistory: () => setHistoryAttempt(value => value + 1) };
 }

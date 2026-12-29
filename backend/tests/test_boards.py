@@ -42,7 +42,7 @@ def test_read_seed_board(authenticated):
     assert len(state["board"]["columns"]) == 5
     assert sum(len(column["cards"]) for column in state["board"]["columns"]) == 6
     assert response.headers["cache-control"] == "no-store"
-    assert set(state) == {"revision", "board", "people"}
+    assert set(state) == {"revision", "board", "people", "change_group_id"}
 
 
 def test_all_card_operations_and_rename_round_trip(authenticated):

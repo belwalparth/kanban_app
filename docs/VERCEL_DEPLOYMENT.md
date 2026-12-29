@@ -1,5 +1,7 @@
 # Vercel deployment
 
+Phase 4 requires schema/floor 9; see [history release and rollback](HARDENING_PHASE4.md). Drain old writers before migration, preserve existing data/private backups, and validate event INSERT/read, undo/redo, trigger protections and board-delete cascades with the restricted role in an explicitly approved preview. No hosted migration/reset/deployment has been authorized for this phase. Previous schema references below are historical preparation.
+
 Phase 3 requires schema 8 and a restricted runtime grant for board_events SELECT/INSERT plus sequence usage. Follow [Phase 3 release and rollback](HARDENING_PHASE3.md) after reviewing the earlier account-preserving fresh-start plan. No hosted reset/migration/deployment is authorized by Phase 3 implementation approval. Pause old writers before schema 8; pre-8 binaries cannot maintain departure cleanup/audit. The schema-7 instructions below are historical preparation.
 
 Phase 2 source is prepared for schema 7 and is not deployed. Explicit approval is required for every preview/production migration or deployment. `hardening-phase-*` branches are excluded from automatic Git deployments in backend/vercel.json. Do not merge or promote a phase branch as part of a GitHub push.

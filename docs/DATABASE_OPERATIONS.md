@@ -1,8 +1,10 @@
 # Database operations
 
-Phase 3 source requires migrations 1-8. See [allocation upgrade](HARDENING_PHASE3.md) and [normalization, backfill and fresh-start cutover](HARDENING_PHASE2.md) before release. The last recorded hosted release uses schema 4; no preview/production migration or deployment was performed for these phases. Historical release evidence remains in PART12 through PART21 validation documents.
+Phase 4 source requires migrations 1-9. See [history upgrade](HARDENING_PHASE4.md), [allocation upgrade](HARDENING_PHASE3.md) and [normalization, backfill and fresh-start cutover](HARDENING_PHASE2.md) before release. The last recorded hosted release uses schema 4; no preview/production migration or deployment was performed for these phases. Historical release evidence remains in PART12 through PART21 validation documents.
 
 ## Connections and permissions
+
+Schema 9 alters/indexes existing board_events and protects its contents with triggers. Keep runtime SELECT/INSERT and sequence usage; do not grant direct event UPDATE/DELETE. Actor-reference anonymization and explicit board cascades are narrow referential exceptions. Pause old writers before activation and retain a matching backup/image: schema-8 code is incompatible after floor 9. Local schema-8 auto-upgrades take `.pre-history.db`; explicit SQLite migration requires a new private backup destination.
 
 Schema 8 adds `board_events`: runtime requires SELECT/INSERT and sequence usage; event deletion occurs through the approved whole-board cascade. Do not grant direct event UPDATE/DELETE privileges. Table-ownership migrations remain operator-only. The floor is 8 because prior membership writers do not maintain assignments/audit. A local schema-7 auto-upgrade takes a `.pre-allocation.db` backup; the operator command still requires a new explicit `--backup` for existing SQLite databases.
 

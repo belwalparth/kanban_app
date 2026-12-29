@@ -11,6 +11,7 @@ import { resetBoardServer, stored } from "@/test/board-server";
 vi.mock("@/lib/chat-api", () => ({ sendChat: vi.fn() }));
 vi.mock("@/lib/auth", () => ({ getAuthConfig: vi.fn(), getSession: vi.fn(), signIn: vi.fn(), signOut: vi.fn() }));
 vi.mock("@/lib/board-api", async (original) => ({ ...await original<typeof import("@/lib/board-api")>(), listBoards: vi.fn(), createBoard: vi.fn(), renameBoard: vi.fn(), loadBoard: vi.fn(), saveBoard: vi.fn() }));
+vi.mock('@/lib/history-api', async original => ({ ...await original<typeof import('@/lib/history-api')>(), getUndoState: vi.fn() }));
 beforeEach(() => {
   vi.resetAllMocks();
   vi.mocked(getAuthConfig).mockResolvedValue({ google: false, demo: true });

@@ -182,6 +182,7 @@ def test_legacy_sqlite_migration_preserves_saved_data(tmp_path):
     target = tmp_path / "legacy.db"
     initialize(target)
     with connection(target) as db:
+        db.execute("DROP TABLE board_events")
         db.execute("DROP TABLE board_invitations")
         db.execute("DROP TABLE board_memberships")
         db.execute("DROP TABLE google_identities")
@@ -248,6 +249,7 @@ def test_local_upgrade_backs_up_legacy_database(tmp_path):
     target = tmp_path / "legacy-local.db"
     initialize(target)
     with connection(target) as db:
+        db.execute("DROP TABLE board_events")
         db.execute("DROP TABLE board_invitations")
         db.execute("DROP TABLE board_memberships")
         db.execute("DROP TABLE google_identities")
@@ -288,6 +290,7 @@ def test_version_one_sqlite_upgrade_backs_up_board_and_preserves_revision(tmp_pa
     target = tmp_path / "version-one.db"
     initialize(target)
     with connection(target) as db:
+        db.execute("DROP TABLE board_events")
         db.execute("DROP TABLE board_invitations")
         db.execute("DROP TABLE board_memberships")
         db.execute("ALTER TABLE google_identities DROP COLUMN email_verified")

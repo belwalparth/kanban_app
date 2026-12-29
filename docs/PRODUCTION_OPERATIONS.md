@@ -1,5 +1,7 @@
 # Production recovery
 
+Current Phase 4 source requires schema 9 and its history contract. Production is unchanged at the last recorded schema 4. Use a schema-9-compatible forward fix after activation, or a separately approved stop/restore with a matching image; JSON snapshots alone do not contain current normalized edits or history. See [Phase 4 operations](HARDENING_PHASE4.md).
+
 Current Phase 3 source requires schema 8; production is still the last recorded schema-4 release. [Phase 3](HARDENING_PHASE3.md) extends the earlier release plan with allocation cleanup/audit. Schema-7 rollback is incompatible after this activation; preserve an exact private backup and matching image, and prefer a compatible forward fix. No hosted changes have been performed.
 
 Phase 2 source requires schema 7 and is awaiting hosted release approval; the production records below describe the last hosted schema-4 release. Do not deploy/migrate remotely without explicit approval. Use the [expand/contract and rollback contract](DATABASE_OPERATIONS.md) for schema 7. See [Phase 2 reset/cutover](HARDENING_PHASE2.md). Pre-hardening binaries reject schema 5 and cannot honor session revocation; use a tested compatible release or forward fix. Health now checks the database and returns 503 on failure; retain request IDs from sanitized structured logs for diagnosis.

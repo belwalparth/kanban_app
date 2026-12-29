@@ -1,6 +1,7 @@
 import { vi } from "vitest";
 import { DEFAULT_COLUMNS } from "@/lib/board";
 import { BoardApiError, createBoard, listBoards, loadBoard, renameBoard, saveBoard, type BoardState } from "@/lib/board-api";
+import { getUndoState } from '@/lib/history-api';
 
 export let stored: BoardState;
 export const boardNames = new Map<number, string>();
@@ -12,6 +13,7 @@ export function getStoredBoard(id = 1) {
 }
 function storeBoard(id: number, state: BoardState) { if (id === 1) stored = state; else extraBoards.set(id, state); }
 export function resetBoardServer() {
+  vi.mocked(getUndoState).mockResolvedValue({ undo: null, redo: null });
   window.history.replaceState(null, "", "/");
   boardNames.clear();
   extraBoards.clear();

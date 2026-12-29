@@ -2,7 +2,7 @@
 
 Next.js static UI served by FastAPI, with SQLite locally and PostgreSQL (Neon) in the cloud. Supports Google sign-in, multiple boards, invited members, card assignments/filters, card editing/movement, column renaming, and an optional OpenRouter assistant.
 
-Source is undergoing a seven-phase upgrade. Phase 3 adds multiple assignees, private member names, departure cleanup and board lifecycle actions on schema 8. Security, normalized storage and soft deletion remain. The last recorded production release uses schema 4; this upgrade has not been deployed remotely. See [phase report](docs/HARDENING_PHASE3.md) and [plan](docs/Plan.md).
+Source is undergoing a seven-phase upgrade. Phase 4 adds history, grouped per-user undo/redo and deleted-card restoration on schema 9. Security, normalized storage, assignments and board lifecycle remain. The last recorded production release uses schema 4; this upgrade has not been deployed remotely. See [phase report](docs/HARDENING_PHASE4.md) and [plan](docs/Plan.md).
 
 ## Run locally
 
@@ -34,7 +34,9 @@ GitHub Actions runs these checks with disposable PostgreSQL 18. `hardening-phase
 
 New boards start empty. Manual saves use `/api/boards/{id}/operations`; unrelated edits can both succeed and stale edits return current values with 409. Board JSON is retained as a frozen migration snapshot. Sessions expire after eight hours. Sign out revokes the current session; Sign out everywhere revokes all sessions for that user. Schema 5 rejects old cookie-only sessions, requiring a fresh sign-in. APIs return no-store responses, enforce Origin on writes, and return 429 with Retry-After when limited. `/api/health` checks storage and returns 503 when unavailable.
 
-Assign current members in the card editor and filter cards by person, yourself or unassigned. Board settings lets members leave and owners transfer ownership or delete after confirmation. Removal/leave clears assignments and records audit events; the history/undo UI comes in Phase 4. Ownership transfer keeps the former owner as a member and revokes pending invitation links.
+Assign current members in the card editor and filter cards by person, yourself or unassigned. Board settings lets members leave and owners transfer ownership or delete after confirmation. Removal/leave clears assignments and records audit events. Ownership transfer keeps the former owner as a member and revokes pending invitation links.
+
+Open Board history or a card's History to see changes and restore deleted cards. Undo/Redo apply to your card/column actions; one bulk or assistant request is one step. Ctrl/Cmd+Z and Shift+Ctrl/Cmd+Z leave native text editing alone. Conflicting changes are refused. Access/ownership changes remain audited and cannot grant permissions through undo. History starts when recording is introduced; earlier edits are not reconstructed.
 
 The requested account-preserving fresh start uses an explicit backed-up reset command; review [normalization and reset procedure](docs/HARDENING_PHASE2.md) before running it.
 

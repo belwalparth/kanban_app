@@ -12,6 +12,7 @@ vi.mock("@/lib/board-api", async original => ({ ...await original<typeof import(
 vi.mock("@/lib/chat-api", () => ({ sendChat: vi.fn() }));
 vi.mock("@/lib/auth", () => ({ getAuthConfig: vi.fn(), getSession: vi.fn(), signIn: vi.fn(), signOut: vi.fn() }));
 
+vi.mock('@/lib/history-api', async original => ({ ...await original<typeof import('@/lib/history-api')>(), getUndoState: vi.fn() }));
 beforeEach(() => {
   vi.resetAllMocks();
   resetBoardServer();

@@ -1,0 +1,67 @@
+import { randomUUID } from 'node:crypto';
+import { test, expect } from '@playwright/test';
+import type { BoardState } from '../lib/board-api';
+
+test('real history, grouped undo/redo, native text undo, delete notification and restore work', async ({ page }) => {
+  await page.request.post('/api/auth/login', { data: { username: 'user', password: 'password' } });
+  const created = await page.request.post('/api/boards', { data: { name: `History ${randomUUID()}` } });
+  expect(created.status()).toBe(201);
+  const { id } = await created.json();
+  const url = `/api/boards/${id}`;
+  try {
+    await page.goto(`/?board=${id}`);
+    await page.getByRole('button', { name: 'Add card to To do' }).click();
+    await page.getByLabel('Title', { exact: true }).fill('History task');
+    await page.getByRole('button', { name: 'Create card', exact: true }).click();
+    await page.getByRole('button', { name: 'Edit History task', exact: true }).click();
+    await page.getByLabel('Title', { exact: true }).fill('Edited task');
+    await page.getByRole('button', { name: 'Save changes' }).click();
+    await expect(page.getByRole('button', { name: 'Undo', exact: true })).toBeEnabled();
+    await page.getByRole('button', { name: 'Undo', exact: true }).click();
+    await expect(page.getByRole('article', { name: 'History task', exact: true })).toBeVisible();
+    const redo = page.getByRole('button', { name: 'Redo', exact: true });
+    await expect(redo).toBeEnabled(); await redo.focus(); await redo.press('ControlOrMeta+Shift+z');
+    await expect(page.getByRole('article', { name: 'Edited task', exact: true })).toBeVisible();
+    let undoRequests = 0;
+    page.on('request', request => { if (request.url().endsWith('/undo')) undoRequests += 1; });
+    await page.getByRole('button', { name: 'Edit Edited task', exact: true }).click();
+    const title = page.getByLabel('Title', { exact: true });
+    await title.press('End'); await title.pressSequentially(' draft');
+    await expect(title).toHaveValue('Edited task draft');
+    await title.press('ControlOrMeta+z');
+    await expect(title).not.toHaveValue('Edited task draft');
+    expect(undoRequests).toBe(0);
+    await page.getByRole('button', { name: 'Cancel', exact: true }).click();
+    await page.getByRole('button', { name: 'Delete Edited task', exact: true }).click();
+    await page.getByRole('button', { name: 'Undo deletion' }).click();
+    await expect(page.getByRole('article', { name: 'Edited task', exact: true })).toBeVisible();
+    await page.getByRole('button', { name: 'Delete Edited task', exact: true }).click();
+    await page.getByRole('button', { name: 'Board history', exact: true }).click();
+    await page.getByRole('button', { name: 'Deleted cards', exact: true }).click();
+    await page.getByRole('button', { name: 'Restore Edited task', exact: true }).click();
+    await expect(page.getByText('Edited task restored.', { exact: true })).toBeVisible();
+    await page.getByRole('button', { name: 'Close history' }).click();
+    await page.getByRole('button', { name: 'View history for Edited task', exact: true }).click();
+    await expect(page.getByRole('dialog', { name: 'Card history: Edited task' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Restored card', exact: true })).toBeVisible();
+    await page.getByRole('button', { name: 'Close history' }).click();
+    const state = await (await page.request.get(url)).json() as BoardState;
+    const card = state.board.columns[1].cards[0];
+    const bulk = Array.from({ length: 25 }, (_, index) => ({ type: 'update_card', id: card.id, title: `Iteration ${index}`, expected_version: card.version ?? 0 }));
+    expect((await page.request.post(url + '/operations', { data: { operations: bulk } })).ok()).toBe(true);
+    await page.reload();
+    await page.getByRole('button', { name: 'Board history', exact: true }).click();
+    const dialog = page.getByRole('dialog', { name: 'Board history' });
+    await expect(dialog.getByRole('listitem')).toHaveCount(20);
+    await dialog.getByRole('button', { name: 'Load more' }).click();
+    await expect.poll(() => dialog.getByRole('listitem').count()).toBeGreaterThan(20);
+    await dialog.getByRole('button', { name: 'Undo last change' }).click();
+    await expect(dialog.getByRole('heading', { name: 'Undo: Edited card', exact: true }).first()).toBeVisible();
+    await dialog.getByRole('button', { name: 'Close history' }).click();
+    await expect(page.getByRole('article', { name: 'Edited task', exact: true })).toBeVisible();
+    expect((await (await page.request.get(url)).json() as BoardState).board.columns[1].cards[0].id).toBe(card.id);
+  } finally {
+    const saved = await page.request.get(url);
+    if (saved.ok()) expect((await page.request.delete(url, { data: { revision: (await saved.json()).revision } })).status()).toBe(204);
+  }
+});

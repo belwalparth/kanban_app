@@ -1,5 +1,16 @@
 # Shared-board API
 
+## Phase 4 history (schema 9)
+
+| Endpoint | Current-member permission/result |
+| --- | --- |
+| `GET /api/boards/{id}/history?before=<seq>&limit=20&card_id=<optional>` | Newest-first events, safe actor names, before/after and next cursor. Max 50; no invitation emails/tokens. |
+| `GET /api/boards/{id}/undo-state` | Only the requesting user's undo/redo steps; current incarnation group IDs. |
+| `POST /api/boards/{id}/undo` or `/redo`, `{group_id}` | Same user, fresh incarnation, current permissions and unchanged affected data; appends inverse events atomically. Stale/changed data returns 409 with a clear reason. |
+| `GET /api/boards/{id}/deleted-cards` | Deleted-card titles/versions; tuple cursor `before_time` and `before_id`, max 50. |
+
+Restoration uses the existing typed restore_card operation with the listed version. It appends to the saved column by default and never reinstates a removed assignee. Undo uses saved neighbor anchors to restore placement while preserving unrelated cards. Card/column operations (including assignments) are undoable; board/access changes are audited without undoable privilege grants. All endpoints retain session, Origin/write checks and 404 for outsiders/removed members. `change_group_id` identifies the latest canonical board event group; undo availability is separately scoped to the requesting actor.
+
 ## Phase 3 additions (schema 8)
 
 GET board and successful operation responses include card `assignee_ids` and `people: [{user_id,name,role}]` for the owner and current members. Names never fall back to emails; email-like or missing display names use a generic member label. The existing `/members` and invitation management lists remain owner-only because they contain emails.

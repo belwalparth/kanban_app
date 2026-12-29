@@ -237,3 +237,23 @@ h1 { font-size: clamp(32px, 3.3vw, 48px); font-weight: 700; line-height: 1.1; le
 .settings-actions, .board-confirmation { display: flex; flex-wrap: wrap; gap: 10px; margin: 16px 0; }
 .board-confirmation p { width: 100%; }
 @media (max-width: 640px) { .board-toolbar { flex-wrap: wrap; gap: 12px; } .assignee-filter { order: 3; width: 100%; } .assignee-filter select { flex: 1; max-width: 100%; } }
+.board-toolbar { flex-wrap: wrap; gap: 12px; }
+.board-history-actions, .history-actions { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.board-history-actions .quiet-button { min-height: 34px; font-size: 14px; }
+.card-footer { flex-wrap: wrap; gap: 6px; }
+.card-footer .card-history-button { padding: 2px 4px; min-height: 28px; font-size: 12px; }
+.undo-notice { margin: 12px 0; padding: 10px 14px; border-left: 3px solid #ecad0a; background: white; color: #032147; font-size: 14px; }
+.history-panel { position: fixed; inset: 0 0 0 auto; margin: 0; width: min(480px, 100vw); max-width: 100vw; height: 100dvh; max-height: 100dvh; overflow-y: auto; padding: 20px; border: 0; border-left: 1px solid #cbd2de; background: white; color: #032147; font-size: 14px; }
+.history-panel::backdrop { background: #03214730; }
+.history-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; border-bottom: 1px solid #cbd2de; margin-bottom: 12px; }
+.history-heading h2 { font-size: 20px; overflow-wrap: anywhere; }
+.history-panel .quiet-button { min-height: 34px; font-size: 14px; }
+.history-actions { margin: 12px 0; }
+.history-list { list-style: none; padding: 0; margin: 16px 0; }
+.history-list li { padding: 16px 0; border-bottom: 1px solid #cbd2de; overflow-wrap: anywhere; }
+.history-list h3 { margin: 0 0 6px; font-size: 16px; }
+.history-list p, .history-list summary, .history-list dl { font-size: 14px; line-height: 1.5; }
+.history-list summary { cursor: pointer; }
+.history-list dt { margin-top: 8px; font-weight: 600; }
+.history-list dd { margin: 6px 0; }
+.history-list dd span { display: block; white-space: pre-wrap; max-height: 160px; overflow-y: auto; border-left: 2px solid #753991; padding: 6px 10px; }

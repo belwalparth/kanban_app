@@ -22,6 +22,7 @@ from app.safety import SafetyMiddleware, MAX_REQUEST_BYTES, logger
 from app.config import auth_settings
 from app.google_auth import create_google_client, router as google_router
 from app.sharing import router as sharing_router
+from app.history import router as history_router
 
 STATIC_DIR = Path(__file__).parent / "static"
 
@@ -88,6 +89,7 @@ def create_app(
     api.include_router(board_router)
     api.include_router(chat_router)
     api.include_router(sharing_router)
+    api.include_router(history_router)
 
     @api.exception_handler(RequestValidationError)
     async def invalid_request(request: Request, error: RequestValidationError):

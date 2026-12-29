@@ -1,6 +1,6 @@
 # Google authentication and Vercel architecture
 
-Current Phase 3 source/local runtime requires schema 8; hosted deployment remains pending explicit authorization. See [allocation release notes](HARDENING_PHASE3.md) for the current compatibility floor and account-preserving release procedure. Earlier schema/version references below are historical design records.
+Current Phase 4 source requires schema 9; hosted deployment remains pending explicit authorization. See [history release notes](HARDENING_PHASE4.md) for the current compatibility floor and account-preserving release procedure. Earlier schema/version references below are historical design records.
 
 Part 11 decision record, 2026-11-18. This describes implementation in Parts 12-15; no cloud resources, credentials, migrations, or deployments were created in Part 11.
 

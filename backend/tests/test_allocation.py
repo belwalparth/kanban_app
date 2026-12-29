@@ -59,7 +59,8 @@ def test_departure_unassigns_and_records_history_atomically(store, people, leave
     assert cleanup['actor_id'] == users[1 if leave else 0].id
     assert json.loads(cleanup['before_json'])['assignee_ids'] == before['assignee_ids']
     assert json.loads(cleanup['after_json'])['assignee_ids'] == after['assignee_ids']
-    assert len({event['group_id'] for event in events}) == 1
+    departure = [event for event in events if event['group_id'] == cleanup['group_id']]
+    assert {event['operation'] for event in departure} == {'unassign', 'leave_board' if leave else 'remove_member'}
     assert first.post(url + '/operations', json={'operations': [{'type': 'assign', 'id': 'allocated', 'user_id': users[1].id, 'expected_version': after['version']}]}).status_code == 404
     assert owner.post(url + '/operations', json={'operations': [{'type': 'assign', 'id': 'allocated', 'user_id': users[1].id, 'expected_version': after['version']}]}).status_code == 422
 
@@ -144,7 +145,7 @@ def test_schema_eight_cleans_legacy_departed_assignments_with_a_repeatable_audit
     before = owner.get(url).json()
     with connection(store) as db:
         db.execute('DROP TABLE board_events')
-        db.execute('DELETE FROM schema_migrations WHERE version = 8')
+        db.execute('DELETE FROM schema_migrations WHERE version >= 8')
         db.execute('UPDATE schema_compatibility SET minimum_app_schema = 7')
         db.execute('DELETE FROM board_memberships WHERE board_id = ? AND user_id = ?', (board_id, users[1].id))
         frozen = db.execute('SELECT board_json FROM boards WHERE id = ?', (board_id,)).fetchone()['board_json']
@@ -157,7 +158,7 @@ def test_schema_eight_cleans_legacy_departed_assignments_with_a_repeatable_audit
     with connection(store) as db:
         assert db.execute('SELECT count(*) AS n FROM board_events WHERE board_id = ?', (board_id,)).fetchone()['n'] == 1
         assert db.execute('SELECT board_json FROM boards WHERE id = ?', (board_id,)).fetchone()['board_json'] == frozen
-        assert db.execute('SELECT minimum_app_schema FROM schema_compatibility').fetchone()['minimum_app_schema'] == 8
+        assert db.execute('SELECT minimum_app_schema FROM schema_compatibility').fetchone()['minimum_app_schema'] == 9
 
 
 def test_lifecycle_endpoints_require_a_session_origin_and_explicit_revision(people, clients):
@@ -175,6 +176,8 @@ def test_lifecycle_endpoints_require_a_session_origin_and_explicit_revision(peop
 def test_failed_departure_audit_rolls_back_assignments_versions_and_membership(store, people, monkeypatch):
     users, (owner, first, second, outsider), board_id, url = setup_board(people)
     before = owner.get(url).json()
+    with connection(store) as db:
+        history_before = [dict(row) for row in db.execute('SELECT * FROM board_events ORDER BY board_id,seq')]
     from app import events
     def fail(*args, **kwargs):
         raise RuntimeError('Audit write failed')
@@ -184,7 +187,7 @@ def test_failed_departure_audit_rolls_back_assignments_versions_and_membership(s
     assert first.get(url).status_code == 200
     assert owner.get(url).json() == before
     with connection(store) as db:
-        assert db.execute('SELECT count(*) AS n FROM board_events').fetchone()['n'] == 0
+        assert [dict(row) for row in db.execute('SELECT * FROM board_events ORDER BY board_id,seq')] == history_before
 
 
 def test_demo_import_refuses_to_discard_unmapped_assignments(store, people, tmp_path):
