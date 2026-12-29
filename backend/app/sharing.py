@@ -7,7 +7,7 @@ from fastapi import APIRouter, HTTPException, Request, Response
 from pydantic import StringConstraints, field_validator
 
 from app.boards import BoardId, CurrentUser, DatabasePath, check_board_access
-from app.database import begin_write, connection, hash_login_value, is_postgres
+from app.database import begin_write, begin_read, connection, hash_login_value, is_postgres
 from app.models import BoardSummary, StrictModel
 from app.safety import consume_rate
 
@@ -63,8 +63,8 @@ def create_invitation(board_id: BoardId, data: InvitationEmail, user: CurrentUse
 def list_invitations(board_id: BoardId, user: CurrentUser, path: DatabasePath):
     consume_rate(path, 'invitations', str(user.id))
     with connection(path) as db:
-        begin_write(db, path)
-        check_board_access(db, path, board_id, user.id, owner=True)
+        begin_read(db, path)
+        check_board_access(db, path, board_id, user.id, owner=True, lock=False)
         return [invitation_metadata(row) for row in db.execute(
             "SELECT * FROM board_invitations WHERE board_id = ? ORDER BY id", (board_id,))]
 
@@ -84,8 +84,8 @@ def revoke_invitation(board_id: BoardId, invitation_id: BoardId, user: CurrentUs
 @router.get("/boards/{board_id}/members")
 def list_members(board_id: BoardId, user: CurrentUser, path: DatabasePath):
     with connection(path) as db:
-        begin_write(db, path)
-        check_board_access(db, path, board_id, user.id, owner=True)
+        begin_read(db, path)
+        check_board_access(db, path, board_id, user.id, owner=True, lock=False)
         return [dict(row) for row in db.execute("""SELECT m.user_id, m.joined_at, g.email, g.display_name
             FROM board_memberships m LEFT JOIN google_identities g ON g.user_id = m.user_id
             WHERE m.board_id = ? ORDER BY m.user_id""", (board_id,))]
@@ -103,12 +103,12 @@ def remove_member(board_id: BoardId, member_id: BoardId, user: CurrentUser, path
     return Response(status_code=204)
 
 
-def validated_invitation(db, path, token, user):
+def validated_invitation(db, path, token, user, *, lock=True):
     # Find the board first, then lock it, then reload the token under that lock.
     invite = db.execute("SELECT board_id FROM board_invitations WHERE token_hash = ?", (hash_login_value(token),)).fetchone()
     if invite is None:
         raise HTTPException(status_code=404, detail="Invitation unavailable")
-    suffix = " FOR UPDATE" if is_postgres(path) else ""
+    suffix = " FOR UPDATE" if lock and is_postgres(path) else ""
     board = db.execute("SELECT id, name, revision, user_id FROM boards WHERE id = ?" + suffix,
                        (invite["board_id"],)).fetchone()
     invite = db.execute("SELECT * FROM board_invitations WHERE token_hash = ?", (hash_login_value(token),)).fetchone()
@@ -129,8 +129,8 @@ def validated_invitation(db, path, token, user):
 def inspect_invitation(data: InvitationToken, user: CurrentUser, path: DatabasePath):
     consume_rate(path, 'invitations', str(user.id))
     with connection(path) as db:
-        begin_write(db, path)
-        invite, board = validated_invitation(db, path, data.token, user)
+        begin_read(db, path)
+        invite, board = validated_invitation(db, path, data.token, user, lock=False)
         return {"board_id": board["id"], "name": board["name"], "status": invitation_metadata(invite)["status"]}
 
 

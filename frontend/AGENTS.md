@@ -20,7 +20,7 @@ Read the root `Agents.md` and `docs/Plan.md` before changes. Follow the current 
 - `components/AuthGate.tsx`: checks the server session on load/window focus, gates board rendering, and handles logout/retry. A version ref prevents older session responses from undoing login/logout. Unmounting the board clears its local state.
 - `components/SignIn.tsx`: labeled username/password form with pending/error states and demo credential guidance. The backend validates credentials.
 - `lib/auth.ts`: same-origin login/session/logout fetch calls; session cookies are HttpOnly and never stored in browser storage.
-- `lib/board-api.ts`: authenticated list/create/rename and board-specific reads/replacements under `/api/boards`, with metadata types, revision envelopes, and typed HTTP status errors. Optional legacy helpers remain for compatibility checks.
+- `lib/board-api.ts`: authenticated list/create/rename and board-specific reads/typed operations under `/api/boards`, with metadata types, revision envelopes, and typed HTTP status errors. Legacy /api/board and /api/chat aliases and public whole-board PUT are removed.
 - `lib/use-board.ts`: single canonical board/revision state for the selected `BoardView`. Serializes manual/AI work, reports immediate operation locks and canonical revisions to the workspace, reloads conflicts, and ignores responses after that view unmounts. Do not introduce a second independent board state for chat.
 - `lib/chat-api.ts`: same-origin `/api/boards/{id}/chat` calls with current revision and at most 20 history entries. No automatic retries. `ChatMemory` holds only per-board in-session UI data.
 - `components/ChatSidebar.tsx`: on-demand native dialog with bounded history, draft/errors/notices, plain-text replies, and focus restoration. Memory is retained per board by the signed-in workspace; closing/reopening or switching back restores it. Logout, expiry, account change, and page reload clear it.
@@ -65,7 +65,7 @@ Run from `frontend/`:
 - `npm run lint`: ESLint CLI; Next.js no longer runs lint as part of its build.
 - `npm run test:e2e`: Playwright tests; requires a running app and installed Chromium/Chrome.
 
-Current validation and manual checks are in `docs/PART21_VALIDATION.md` and `docs/GOOGLE_SIGN_IN.md`; prior parts document earlier milestones. The hardening source requires schema 5 and its matching backend; its deployment is pending explicit approval. The last recorded production release uses schema 4; real Google collaboration acceptance remains pending.
+Current validation and manual checks are in `docs/PART21_VALIDATION.md` and `docs/GOOGLE_SIGN_IN.md`; prior parts document earlier milestones. The hardening source requires schema 7 and its matching backend; its deployment is pending explicit approval. The last recorded production release uses schema 4; real Google collaboration acceptance remains pending.
 
 ## Change conventions
 
@@ -94,3 +94,11 @@ Direct dependency versions match package-lock.json. Card titles: 200 characters;
 CSP/security headers apply at FastAPI and Vercel CDN. Keep the export finalizer in every build path; never restore inline executable scripts or loosen script-src. UI event handlers remain React handlers. Backend sessions, rate limits and permissions are authoritative. New sign-out-everywhere action uses the same pending/error/private-state cleanup as ordinary sign-out.
 
 Routine tests make no provider calls. Serve `backend/tests/e2e_server.py` for a disposable browser run after building the export. PostgreSQL integration fixtures destroy only explicitly selected disposable test databases. See `docs/HARDENING_PHASE1.md` for baseline counts and current validation.
+
+## Phase 2 normalized API
+
+`lib/operations.ts` derives typed mutations from the captured pre-edit state; expected versions come from that state, not a later fetch. `saveBoard` posts an operation batch and applies the canonical response. Preserve the before-state argument and entity versions through immutable helpers. Card/column versions are server-owned; the board revision is now a sequence for metadata/refresh, not the precondition for manual card changes. Conflicts retain drafts and load canonical values for explicit retry.
+
+First sign-in and additional boards both start empty. Test fixtures explicitly seed sample cards where required. `frontend/test/apply-operations.ts` supports mocked browser writes; real persistence and backend concurrency tests use the operation API. Exact-position operations and same-column ordering exist in the API/client adapter; the full drag-and-drop redesign remains Phase 6.
+
+Assistant requests use only the selected board's chat route. Until Phase 5 the model still returns a complete board; the backend adapts it into the same operation transaction and retains its board-revision guard. Assignment operations have a minimal server/storage foundation for the Phase 2 contract; assignment UI/member lifecycle are Phase 3. No history/undo UI is implemented yet.

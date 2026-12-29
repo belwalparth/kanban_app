@@ -10,6 +10,7 @@ from app.database import Database
 from app.models import Board, BoardState, StrictModel, User
 from app.openrouter import OpenRouterClient, OpenRouterError
 from app.safety import consume_rate
+from app.normalization import contents
 
 router = APIRouter(tags=["chat"])
 ChatText = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=4000)]
@@ -83,20 +84,17 @@ async def answer_chat(request: ChatRequest, user: User, path: Database, ai: Open
     except ValidationError:
         raise HTTPException(status_code=502, detail="AI returned an invalid board response; no changes were saved") from None
 
-    if proposed.board is not None and proposed.board != snapshot.board:
-        saved = await run_in_threadpool(update_board, BoardState(revision=snapshot.revision, board=proposed.board), user, path, board_id)
+    if proposed.board is not None and contents(proposed.board) != contents(snapshot.board):
+        try:
+            saved = await run_in_threadpool(update_board, BoardState(revision=snapshot.revision, board=proposed.board), user, path, board_id)
+        except ValidationError:
+            raise HTTPException(502, 'AI proposed an invalid operation batch; no changes were saved') from None
         return ChatResponse(reply=proposed.reply, updated=True, state=saved)
 
     latest = await run_in_threadpool(read_board, user, path, board_id)
     if latest.revision != snapshot.revision:
         raise HTTPException(status_code=409, detail="Board changed while AI was responding; reload and try again")
     return ChatResponse(reply=proposed.reply, updated=False, state=latest)
-
-
-@router.post("/chat", response_model=ChatResponse)
-async def chat(request: ChatRequest, user: CurrentUser, path: DatabasePath,
-               ai: Annotated[OpenRouterClient, Depends(get_ai_client)]) -> ChatResponse:
-    return await answer_chat(request, user, path, ai)
 
 
 @router.post("/boards/{board_id}/chat", response_model=ChatResponse)

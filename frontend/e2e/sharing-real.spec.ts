@@ -1,6 +1,5 @@
 import { test, expect, type BrowserContext, type Page } from "@playwright/test";
 import { readFileSync } from "node:fs";
-import type { BoardState } from "../lib/board-api";
 
 test.skip(process.env.KANBAN_SHARING_E2E !== "1" || process.env.PLAYWRIGHT_BASE_URL !== "http://localhost:8003", "Requires the disposable Part 20 browser fixture on localhost:8003");
 type Sessions = Record<string, { id: number; cookie: Parameters<BrowserContext["addCookies"]>[0][number] }>;
@@ -67,9 +66,9 @@ test("owner invites two people; saved cards/columns are shared, chat stays priva
     await member.route(`**/api/boards/${boardId}/chat`, async route => {
       const body = route.request().postDataJSON();
       expect(body.history).toEqual([]);
-      const state: BoardState = await (await member.request.get(`/api/boards/${boardId}`)).json();
-      state.board.columns[1].cards.push({ id: `ai-${boardId}`, title: "Shared assistant task", details: "Synthetic provider response" });
-      const saved = await member.request.put(`/api/boards/${boardId}`, { data: state });
+      const saved = await member.request.post(`/api/boards/${boardId}/operations`, { data: { operations: [
+        { type: 'create_card', id: `ai-${boardId}`, column_id: 'todo', title: 'Shared assistant task', details: 'Synthetic provider response' }
+      ] } });
       expect(saved.status()).toBe(200);
       await route.fulfill({ json: { reply: "Private assistant reply", updated: true, state: await saved.json() } });
     });
@@ -104,14 +103,18 @@ test("a member keeps conflicted drafts and loses board/chat access during a pend
     await peer.addCookies([sessions().first.cookie]); const member = await peer.newPage();
     await accept(member, await invite(page, "first@example.test"), name);
     await page.getByRole("button", { name: "Done", exact: true }).click();
-    await member.getByRole("button", { name: "Add card to Backlog" }).click();
-    await member.getByLabel("Title", { exact: true }).fill("Keep this draft");
-    const state: BoardState = await (await page.request.get(`/api/boards/${boardId}`)).json();
-    state.board.columns[0].cards.push({ id: `winner-${boardId}`, title: "Owner's winning card", details: "Keep" });
-    expect((await page.request.put(`/api/boards/${boardId}`, { data: state })).status()).toBe(200);
+    expect((await page.request.post(`/api/boards/${boardId}/operations`, { data: { operations: [
+      { type: 'create_card', id: `conflict-${boardId}`, column_id: 'backlog', title: 'Original shared task', details: 'Keep' }
+    ] } })).status()).toBe(200);
+    await member.evaluate(() => window.dispatchEvent(new Event('focus')));
+    await member.getByRole('button', { name: 'Edit Original shared task', exact: true }).click();
+    await member.getByLabel('Title', { exact: true }).fill('Keep this draft');
+    expect((await page.request.post(`/api/boards/${boardId}/operations`, { data: { operations: [
+      { type: 'update_card', id: `conflict-${boardId}`, title: "Owner's winning card", expected_version: 0 }
+    ] } })).status()).toBe(200);
     await member.evaluate(() => window.dispatchEvent(new Event("focus")));
     await expect(member.getByLabel("Title", { exact: true })).toHaveValue("Keep this draft");
-    await member.getByRole("button", { name: "Create card", exact: true }).click();
+    await member.getByRole("button", { name: "Save changes", exact: true }).click();
     await expect(member.getByRole("dialog").getByRole("alert")).toContainText("edit was not saved");
     await expect(member.getByLabel("Title", { exact: true })).toHaveValue("Keep this draft");
     await member.getByRole("button", { name: "Cancel", exact: true }).click();

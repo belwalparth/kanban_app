@@ -1,6 +1,6 @@
 # Production recovery
 
-Phase 1 source requires schema 5 and is awaiting approval; the production records below describe the last hosted schema-4 release. Do not deploy/migrate remotely without explicit approval. Use the [expand/contract and rollback contract](DATABASE_OPERATIONS.md) for schema 5. Pre-hardening binaries reject schema 5 and cannot honor session revocation; use a tested compatible release or forward fix. Health now checks the database and returns 503 on failure; retain request IDs from sanitized structured logs for diagnosis.
+Phase 2 source requires schema 7 and is awaiting hosted release approval; the production records below describe the last hosted schema-4 release. Do not deploy/migrate remotely without explicit approval. Use the [expand/contract and rollback contract](DATABASE_OPERATIONS.md) for schema 7. See [Phase 2 reset/cutover](HARDENING_PHASE2.md). Pre-hardening binaries reject schema 5 and cannot honor session revocation; use a tested compatible release or forward fix. Health now checks the database and returns 503 on failure; retain request IDs from sanitized structured logs for diagnosis.
 
 Production: `https://kanban-app-seven-nu.vercel.app`, Vercel project `belwalparth/kanban-app`. The separate `kanban_app` project is not this FastAPI deployment.
 

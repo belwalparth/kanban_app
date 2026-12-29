@@ -1,3 +1,4 @@
+from board_fixtures import initial_url, apply_snapshot
 """Safety regressions; all storage is disposable, providers are never called."""
 import asyncio
 import json
@@ -53,14 +54,16 @@ def test_migration_preserves_semicolons_and_trigger_bodies(tmp_path, monkeypatch
 @pytest.mark.parametrize('field,limit', [('title', 200), ('details', 20_000), ('id', 128), ('column', 100)])
 def test_individual_input_limits(client, field, limit):
     login(client)
-    state = client.get('/api/board').json()
+    state = client.get(initial_url(client)).json()
     if field == 'column':
         state['board']['columns'][0]['title'] = 'x' * (limit + 1)
     else:
         state['board']['columns'][0]['cards'][0][field] = 'x' * (limit + 1)
     with pytest.raises(ValidationError):
         Board.model_validate(state['board'])
-    assert client.put('/api/board', json=state).status_code == 422
+    value = 'x' * (limit + 1)
+    op = {'type': 'rename_column', 'id': 'backlog', 'title': value, 'expected_version': 0} if field == 'column' else {'type': 'create_card', 'id': value if field == 'id' else 'cap-probe', 'column_id': 'backlog', 'title': value if field == 'title' else 'Valid', 'details': value if field == 'details' else ''}
+    assert client.post(initial_url(client) + '/operations', json={'operations': [op]}).status_code == 422
 
 
 def test_logout_revokes_a_copied_cookie(client):
@@ -131,24 +134,30 @@ def test_older_and_contract_incompatible_schema_are_rejected(store):
 def test_database_enforces_each_input_limit_without_pydantic(store, field, limit, write):
     user = provision_google_user(store, issuer=GOOGLE_ISSUER, subject='limits')
     with connection(store) as db:
-        row = db.execute('SELECT id, board_json FROM boards WHERE user_id = ?', (user.id,)).fetchone()
-    board = Board.model_validate_json(row['board_json']) if isinstance(row['board_json'], str) else Board.model_validate(row['board_json'])
-    def set_value(value):
+        board_id = db.execute('SELECT id FROM boards WHERE user_id = ?', (user.id,)).fetchone()['id']
         if field == 'column':
-            board.columns[0].title = value
+            table, name, record_id = 'board_columns', 'title', 'backlog'
+            db.execute('UPDATE board_columns SET title = ? WHERE board_id = ? AND id = ?', ('\U0001f600' * limit, board_id, record_id))
         else:
-            setattr(board.columns[0].cards[0], field, value)
-    # Count Unicode code points consistently in SQL and Pydantic.
-    set_value('\U0001f600' * limit)
-    with connection(store) as db:
-        db.execute('UPDATE boards SET board_json = ? WHERE id = ?', (board_value(board, store), row['id']))
+            table, name = 'cards', field
+            values = dict(id='limit-card', title='Valid', details='')
+            values[field] = '\U0001f600' * limit
+            record_id = values['id']
+            db.execute('INSERT INTO cards (board_id,id,column_id,title,details,position,created_by,created_at,updated_at) VALUES (?,?,?,?,?,0,?,0,0)',
+                       (board_id, record_id, 'backlog', values['title'], values['details'], user.id))
+        if write == 'insert':
+            db.execute(f'DELETE FROM {table} WHERE board_id = ? AND id = ?', (board_id, record_id))
         db.commit()
-    set_value('\U0001f600' * (limit + 1))
+    oversized = '\U0001f600' * (limit + 1)
     with pytest.raises((sqlite3.IntegrityError, psycopg.IntegrityError)), connection(store) as db:
         if write == 'update':
-            db.execute('UPDATE boards SET board_json = ? WHERE id = ?', (board_value(board, store), row['id']))
+            db.execute(f'UPDATE {table} SET {name} = ? WHERE board_id = ? AND id = ?', (oversized, board_id, record_id))
+        elif field == 'column':
+            db.execute('INSERT INTO board_columns (board_id,id,title,position) VALUES (?,?,?,0)', (board_id, record_id, oversized))
         else:
-            db.execute('INSERT INTO boards (user_id, board_json) VALUES (?, ?)', (user.id, board_value(board, store)))
+            values[field] = oversized
+            db.execute('INSERT INTO cards (board_id,id,column_id,title,details,position,created_at,updated_at) VALUES (?,?,?,?,?,0,0,0)',
+                       (board_id, values['id'], 'backlog', values['title'], values['details']))
 
 
 def test_oversized_existing_rows_are_reported_and_migration_aborts(tmp_path, monkeypatch, capsys):
@@ -216,7 +225,8 @@ def test_login_invitation_and_ai_endpoints_return_retry_after(client, monkeypatc
     denied = client.post('/api/invitations/inspect', json={'token': 'x' * 43})
     assert denied.status_code == 429 and int(denied.headers['retry-after']) > 0
     monkeypatch.setitem(RATE_RULES, 'ai', (0, 60))
-    for endpoint in ('/api/chat', f'/api/boards/{board_id}/chat'):
+    extra = client.post('/api/boards', json={'name': 'Other quota board'}).json()['id']
+    for endpoint in (f'/api/boards/{board_id}/chat', f'/api/boards/{extra}/chat'):
         denied = client.post(endpoint, json={'revision': 0, 'message': 'private request'})
         assert denied.status_code == 429 and int(denied.headers['retry-after']) > 0
 

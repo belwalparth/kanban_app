@@ -1,3 +1,5 @@
+from board_fixtures import initial_url, apply_snapshot
+from board_fixtures import sample_google, seed_board
 """Shared integration contract. PostgreSQL URL MUST name a disposable test database."""
 import json
 import sqlite3
@@ -22,7 +24,7 @@ from app.models import BoardState
 
 
 def google(store, subject="one", **profile):
-    return provision_google_user(store, issuer=GOOGLE_ISSUER, subject=subject, **profile)
+    return sample_google(store, issuer=GOOGLE_ISSUER, subject=subject, **profile)
 
 
 def count(store, table):
@@ -59,7 +61,7 @@ def test_concurrent_first_signins_preserve_exactly_one_board(store):
     barrier = Barrier(6)
     def login(_):
         barrier.wait(timeout=10)
-        return google(store)
+        return provision_google_user(store, issuer=GOOGLE_ISSUER, subject='one')
     with ThreadPoolExecutor(max_workers=6) as pool:
         users = list(pool.map(login, range(6)))
     assert len({user.id for user in users}) == 1
@@ -131,27 +133,28 @@ def test_internal_id_sessions_isolate_users_and_survive_new_app(store, tmp_path)
     for user, label in [(first, "First private"), (second, "Second private")]:
         with TestClient(create_app(tmp_path, session_secret="identity-test-secret", allow_demo_login=False, **options), headers={"Origin": "http://testserver"}) as client:
             client.cookies.set(SESSION_COOKIE, cookie(user, store))
-            state = client.get("/api/board").json()
+            state = client.get(initial_url(client)).json()
             state["board"]["columns"][0]["title"] = label
-            assert client.put("/api/board", json=state).status_code == 200
+            assert apply_snapshot(client, initial_url(client), state).status_code == 200
     assert read_board(first, store).board.columns[0].title == "First private"
     assert read_board(second, store).board.columns[0].title == "Second private"
     with TestClient(create_app(tmp_path, session_secret="identity-test-secret", allow_demo_login=False, **options), headers={"Origin": "http://testserver"}) as client:
         assert client.post("/api/auth/login", json={"username": "user", "password": "password"}).status_code == 403
         client.cookies.set(SESSION_COOKIE, cookie(first, store))
-        assert client.get("/api/board").json()["board"]["columns"][0]["title"] == "First private"
+        assert client.get(initial_url(client)).json()["board"]["columns"][0]["title"] == "First private"
         client.cookies.set(SESSION_COOKIE, cookie(first, store, expires_at=0))
-        assert client.get("/api/board").status_code == 401
-        assert client.post("/api/chat", json={"revision": 1, "message": "hello"}).status_code == 401
+        assert client.get(initial_url(client)).status_code == 401
+        assert client.post(initial_url(client) + "/chat", json={"revision": 1, "message": "hello"}).status_code == 401
 
 
 def test_explicit_demo_import_keeps_source_and_revision(store, tmp_path):
     source = tmp_path / "demo.db"
     initialize(source)
     with connection(source) as db:
-        original = json.loads(db.execute("SELECT board_json FROM boards").fetchone()["board_json"])
-        original["columns"][0]["title"] = "Imported private demo work"
-        db.execute("UPDATE boards SET board_json = ?", (json.dumps(original),))
+        db.execute("UPDATE board_columns SET title = ? WHERE id = ?", ("Imported private demo work", "backlog"))
+        from app.normalization import read_normalized
+        source_id = db.execute('SELECT id FROM boards').fetchone()['id']
+        original = read_normalized(db, source_id).board.model_dump()
     with connection(source) as db:
         db.execute("UPDATE boards SET revision = 17")
     user = google(store)
@@ -331,13 +334,13 @@ def test_https_preview_sessions_and_writes_survive_new_instances(store, tmp_path
         assert response.json()["id"] == user.id
         session_header = created.headers["set-cookie"].lower()
         assert "secure" in session_header and "httponly" in session_header and "samesite=lax" in session_header
-        saved = first.get("/api/board").json()
+        saved = first.get(initial_url(first)).json()
         saved["board"]["columns"][0]["title"] = "Durable preview changes"
-        saved = first.put("/api/board", json=saved).json()
+        saved = apply_snapshot(first, initial_url(first), saved).json()
         assert saved["revision"] == 1
     with TestClient(create_app(tmp_path, **options), base_url="https://preview.example", headers={"Origin": "https://preview.example"}) as second:
         second.cookies.set(SESSION_COOKIE, signed_cookie, domain="preview.example", path="/")
-        response = second.get("/api/board")
+        response = second.get(initial_url(second))
         assert response.json() == saved and response.headers["cache-control"] == "no-store"
         assert second.get("/").text == "Preview frontend"
         assert second.get("/api/missing").status_code == 404

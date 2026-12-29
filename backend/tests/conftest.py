@@ -21,6 +21,12 @@ def client(tmp_path):
     (tmp_path / "_next").mkdir()
     (tmp_path / "_next" / "test.js").write_text("console.log('board')", encoding="utf-8")
     with TestClient(create_app(tmp_path, session_secret="test-session-secret", database_path=tmp_path / "test.db"), headers={"Origin": "http://testserver"}) as test_client:
+        from app.database import connection
+        from board_fixtures import seed_board
+        with connection(tmp_path / 'test.db') as db:
+            row = db.execute('SELECT id,user_id FROM boards ORDER BY id LIMIT 1').fetchone()
+            seed_board(db, row['id'], row['user_id'])
+            db.commit()
         yield test_client
 
 

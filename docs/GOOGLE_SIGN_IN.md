@@ -34,7 +34,7 @@ For the Next.js development proxy, use `APP_BASE_URL=http://localhost:3000`, reg
 
 ## Storage and production settings
 
-Migration 2 adds `oauth_login_states`; migration 3 enables multiple named boards; migration 4 adds memberships, invitations and verified-email claims. Run the explicit migration command against the direct `DATABASE_MIGRATION_URL` before starting the current PostgreSQL backend; source startup requires versions 1-5 and never migrates production. Production was upgraded to schema 4 on 2026-11-23. See [database operations](DATABASE_OPERATIONS.md) for backups and release compatibility. Local SQLite upgrades preserve board JSON/revisions and back up the prior database before migrating.
+Migration 2 adds `oauth_login_states`; migration 3 enables multiple named boards; migration 4 adds memberships, invitations and verified-email claims. Run the explicit migration command against the direct `DATABASE_MIGRATION_URL` before starting the current PostgreSQL backend; source startup requires versions 1-7 and never migrates production. Production was upgraded to schema 4 on 2026-11-23. See [database operations](DATABASE_OPERATIONS.md) for backups and release compatibility. Local SQLite upgrades preserve board JSON/revisions and back up the prior database before migrating.
 
 Preview/production require `APP_ENV=preview` or `production`, a PostgreSQL `DATABASE_URL`, explicit HTTPS `APP_BASE_URL`, both Google client settings, a stable session secret of at least 32 characters, and disabled demo login. Hostnames, separate databases, Google registrations, and Vercel deployment remain Parts 14-15. Use separate secrets/client registrations for preview and production.
 
@@ -49,7 +49,7 @@ Preview/production require `APP_ENV=preview` or `production`, a PostgreSQL `DATA
 - Success always redirects to `/`; caller-supplied `next`/redirect values are unused. Errors redirect to a fixed, allowlisted `auth_error` code with a safe retry message. Provider errors/tokens never appear in the URL or UI. API/auth responses and redirects use `Cache-Control: no-store`.
 - Uvicorn access logging strips query strings from Google auth paths; Authlib protocol debug logging is disabled because it includes PKCE verifiers. Do not enable request-body/protocol tracing. Verify hosting-platform request-log redaction separately during deployment, since application filtering cannot control external access logs.
 
-Phase 1 replaces cookie-only sessions with a database record containing a hash of a random session ID. A copied cookie is rejected after sign-out or expiry. Sign out everywhere revokes every session for the current user. Legacy cookies require a new sign-in. Phase 1 source requires schema 5 and is awaiting approval; historical hosted validation above remains schema 4.
+Phase 1 replaces cookie-only sessions with a database record containing a hash of a random session ID. A copied cookie is rejected after sign-out or expiry. Sign out everywhere revokes every session for the current user. Legacy cookies require a new sign-in. Phase 2 source requires schema 7 and is awaiting approval; historical hosted validation above remains schema 4.
 
 ## Assistant popup and board layout
 
@@ -58,3 +58,7 @@ Production supports multiple private named boards and invited collaborators on s
 Select **Board assistant** above the columns to open the modal. Close with its button or Escape; keyboard focus returns to the launcher. Draft/history remain when the popup is closed, including during an outstanding request; they clear on reload, sign-out, expiry, or account change. AI writes retain the existing conflict and pending-request protections.
 
 The assistant occupies no board width when closed. All five columns fit in one desktop row; tablet/mobile columns wrap into two or one columns without horizontal scrolling. Normal vertical scrolling remains available for long boards. No cards or column IDs are changed by the layout.
+
+## Phase 2 fresh start
+
+All new boards, including first sign-in, are empty. The user requested clearing local and production board content while preserving accounts. The production reset, migration and release are separate reviewed operations; do not infer hosted release authorization from approval to continue development. A reset clears memberships/invitations and sessions; users sign in again and receive an empty initial board. See HARDENING_PHASE2.md for status and the backed-up reset procedure.

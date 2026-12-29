@@ -14,6 +14,21 @@ async function showBoard() {
 }
 
 describe("Kanban board interactions", () => {
+  it("reuses the draft card id when retrying a failed creation", async () => {
+    const user = userEvent.setup();
+    await showBoard();
+    vi.mocked(saveBoard).mockRejectedValueOnce(new Error("Lost response"));
+    await user.click(screen.getByRole("button", { name: "Add card to To do" }));
+    await user.type(screen.getByLabelText("Title"), "Retry creation");
+    await user.click(screen.getByRole("button", { name: "Create card" }));
+    await screen.findByRole("alert");
+    const first = vi.mocked(saveBoard).mock.calls[0][0].board.columns.flatMap(column => column.cards).find(card => card.title === "Retry creation")!;
+    await user.click(screen.getByRole("button", { name: "Create card" }));
+    await screen.findByRole("article", { name: "Retry creation" });
+    const retry = vi.mocked(saveBoard).mock.calls[1][0].board.columns.flatMap(column => column.cards).find(card => card.title === "Retry creation")!;
+    expect(retry.id).toBe(first.id);
+  });
+
   it("shows five columns, six cards, and completion progress", async () => {
     await showBoard();
     expect(screen.getAllByRole("region", { name: / column$/ })).toHaveLength(5);

@@ -1,3 +1,4 @@
+from board_fixtures import initial_url, apply_snapshot
 """Function bounds and fail-closed configuration, without cloud credentials."""
 import asyncio
 import json
@@ -21,39 +22,40 @@ def signed_in(client):
 @pytest.mark.parametrize("chunked", [False, True])
 def test_oversize_request_is_uncached_and_does_not_write(client, chunked):
     signed_in(client)
-    original = client.get("/api/board").json()
+    original = client.get(initial_url(client)).json()
     content = b"x" * (MAX_REQUEST_BYTES + 1)
     if chunked:
         content = iter([content[:1_000_000], content[1_000_000:]])
-    response = client.put("/api/board", content=content, headers={"Content-Type": "application/json"})
+    response = client.post(initial_url(client) + "/operations", content=content, headers={"Content-Type": "application/json"})
     assert response.status_code == 413
     assert response.headers["cache-control"] == "no-store"
-    assert client.get("/api/board").json() == original
+    assert client.get(initial_url(client)).json() == original
 
 
 def test_oversize_board_rejected_without_echoing_its_content(client):
     signed_in(client)
-    original = client.get("/api/board").json()
-    submitted = client.get("/api/board").json()
+    original = client.get(initial_url(client)).json()
+    submitted = client.get(initial_url(client)).json()
     # Every field is valid individually; the aggregate must still enforce the board cap.
     submitted["board"]["columns"][0]["cards"] = [
         {'id': f'large-{i}', 'title': 'Valid title', 'details': 'private-content' * 1300}
         for i in range(MAX_BOARD_BYTES // 19500 + 1)
     ]
-    response = client.put("/api/board", json=submitted)
+    operations = [{"type": "create_card", "id": card["id"], "column_id": "backlog", "title": card["title"], "details": card["details"]} for card in submitted["board"]["columns"][0]["cards"]]
+    response = client.post(initial_url(client) + "/operations", json={"operations": operations})
     assert response.status_code == 422
     assert "1 MB size limit" in response.text
     assert "private-content" not in response.text
     assert len(response.content) < 2000
-    assert client.get("/api/board").json() == original
+    assert client.get(initial_url(client)).json() == original
 
 
 def test_validation_errors_are_bounded_and_do_not_echo_passwords(client):
     response = client.post("/api/auth/login", json={"username": [], "password": {"secret": "do-not-echo"}})
     assert response.status_code == 422 and "do-not-echo" not in response.text
     signed_in(client)
-    invalid = {"revision": 0, "board": {"columns": [{"id": "invalid", "title": "", "cards": [{}] * 1000}] * 5}}
-    response = client.put("/api/board", json=invalid)
+    invalid = {"operations": [{"type": "update_card", "id": "", "title": ""}] * 100}
+    response = client.post(initial_url(client) + "/operations", json=invalid)
     assert response.status_code == 422
     assert len(response.json()["detail"]) <= 20
     assert len(response.content) < 10_000
@@ -61,7 +63,7 @@ def test_validation_errors_are_bounded_and_do_not_echo_passwords(client):
 
 def test_provider_total_timeout_preserves_the_board_and_does_not_retry(client, monkeypatch):
     signed_in(client)
-    original = client.get("/api/board").json()
+    original = client.get(initial_url(client)).json()
     calls = []
     async def slow(request):
         calls.append(request)
@@ -71,11 +73,11 @@ def test_provider_total_timeout_preserves_the_board_and_does_not_retry(client, m
     api = next(route.app for route in client.app.routes if route.path == "/api")
     api.dependency_overrides[get_ai_client] = lambda: OpenRouterClient(
         api_key="test", model=DEFAULT_MODEL, transport=httpx.MockTransport(slow))
-    response = client.post("/api/chat", json={"revision": original["revision"], "message": "Make changes"})
+    response = client.post(initial_url(client) + "/chat", json={"revision": original["revision"], "message": "Make changes"})
     assert response.status_code == 504
     assert "timed out" in response.json()["detail"]
     assert len(calls) == 1
-    assert client.get("/api/board").json() == original
+    assert client.get(initial_url(client)).json() == original
 
 
 def test_vercel_never_defaults_to_local_storage(monkeypatch, tmp_path):

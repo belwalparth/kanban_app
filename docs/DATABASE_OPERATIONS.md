@@ -1,10 +1,10 @@
 # Database operations
 
-Phase 1 source requires migrations 1-5. The last recorded hosted release uses schema 4; no preview/production migration or deployment was performed for this phase. Historical release evidence remains in PART12 through PART21 validation documents.
+Phase 2 source requires migrations 1-7. See [normalization, backfill and fresh-start cutover](HARDENING_PHASE2.md) before release. The last recorded hosted release uses schema 4; no preview/production migration or deployment was performed for this phase. Historical release evidence remains in PART12 through PART21 validation documents.
 
 ## Connections and permissions
 
-Runtime uses Neon's pooled TLS `DATABASE_URL`. Operator commands use the schema-owner direct `DATABASE_MIGRATION_URL`, supplied privately in the environment. Never load either into frontend code or log its value. Runtime needs DML on users, boards, google_identities, oauth_login_states, board_memberships, board_invitations, user_sessions and rate_limits; SELECT on schema_migrations/schema_compatibility; and sequence usage where applicable. The input-limit trigger executes the PostgreSQL validation function. Do not grant runtime schema ownership. Health now queries users; verify runtime SELECT permission.
+Runtime uses Neon's pooled TLS `DATABASE_URL`. Operator commands use the schema-owner direct `DATABASE_MIGRATION_URL`, supplied privately in the environment. Never load either into frontend code or log its value. Runtime needs DML on users, boards, google_identities, oauth_login_states, board_memberships, board_invitations, user_sessions, rate_limits, board_columns, cards, card_assignees and normalized_boards; SELECT on schema_migrations/schema_compatibility; and sequence usage where applicable. The input-limit trigger executes the PostgreSQL validation function. Do not grant runtime schema ownership. Health now queries users; verify runtime SELECT permission.
 
 SQLite remains local. Commands below run from `backend/` with Python 3.14 and uv. Remote migrations and deployments require explicit user approval; never run destructive test fixtures on wanted data.
 
@@ -35,7 +35,7 @@ All missing migrations and ledger entries run in one transaction. SQLite complet
 
 `check_schema` requires all versions used by the application, accepts additional versions, and verifies required table/column contracts. `schema_compatibility(id=1, minimum_app_schema)` declares the oldest compatible application schema. Missing required migrations or a higher minimum fail startup. Migration 5 sets the floor to 5. Future expand migrations preserve that floor while older compatible code is supported. Contract releases that remove/rename required objects or change semantics must raise the floor in the same migration.
 
-Expand first: add objects while preserving existing reads/writes, rehearse backfill/verification, then deploy compatible code. Only contract after every writer/reader is switched and rollback retention has elapsed, with separate approval. Do not drop board_json in Phase 2. Its cutover still requires the user's choice of maintenance window or dual write.
+Expand first: add objects while preserving existing reads/writes, rehearse backfill/verification, then deploy compatible code. Only contract after every writer/reader is switched and rollback retention has elapsed, with separate approval. Do not drop board_json in Phase 2. The user chose a fresh start, with accounts preserved, for both local and production. Cutover uses a brief write pause with old writers drained; no dual-write service is added. Production reset and schema/deployment changes await the reviewed release approval.
 
 This compatibility check cannot make pre-Phase-1 binaries forward compatible: their exact-list check rejects schema 5. Schema 5 also changes session semantics; rolling back to cookie-only auth would discard revocation guarantees. Keep a tested schema-5-compatible rollback target or use a forward fix. A database restore is a separate approved recovery operation with traffic stopped, preserving a snapshot of the latest data; restoring an old backup loses later writes.
 

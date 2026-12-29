@@ -425,3 +425,9 @@ The seven-phase user task supersedes the historical MVP limitations and incomple
 7. Full SQLite/PostgreSQL/browser/accessibility verification and release handover.
 
 Run all checks after each phase and stop for approval. Commit and push each phase with automatic deployments disabled for the phase branches. No preview/production migration or deployment without explicit approval. Optional features remain excluded.
+
+## Phase 2 execution (2026-12-29)
+
+Phase 1 was approved with "next". The user chose to clear both local and production app data while preserving sign-in accounts. Build and review the reset command/release plan first; hosted deletion waits for that review, and remote migrations/deployments still require explicit approval. Use a brief write pause rather than dual writes. Keep the verified, repeatable backfill tool for tests and recovery; retain board_json.
+
+Schema 6 expands normalized tables; 7 verifies/backfills, activates normalized writes, freezes JSON snapshots and raises compatibility to 7. Typed operations use initial batch entity versions; unrelated edits succeed and true conflicts return current values. New boards are empty. Sharing reads are read-only and requests reuse a pooled connection without holding a transaction during AI waits. The assistant's complete-board response adapter remains until Phase 5. Phase 3 UI/member lifecycle and Phase 4 history remain pending. See [Phase 2 report](HARDENING_PHASE2.md). Stop after verification, commit and push for approval.

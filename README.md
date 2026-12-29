@@ -2,7 +2,7 @@
 
 Next.js static UI served by FastAPI, with SQLite locally and PostgreSQL (Neon) in the cloud. Supports Google sign-in, multiple boards, invited members, card editing/movement, column renaming, and an optional OpenRouter assistant.
 
-Source is undergoing a seven-phase upgrade. Phase 1 adds schema 5, revocable sessions, sign out everywhere, database-backed rate limits, input/body limits, security headers, database health checks and CI. The last recorded production release uses schema 4; Phase 1 has not been deployed. See [phase report](docs/HARDENING_PHASE1.md) and [plan](docs/Plan.md).
+Source is undergoing a seven-phase upgrade. Phase 2 adds normalized storage, atomic versioned card/column operations and soft deletion on schema 7. Phase 1 security, sessions and CI remain. The last recorded production release uses schema 4; Phase 2 has not been deployed remotely. See [phase report](docs/HARDENING_PHASE2.md) and [plan](docs/Plan.md).
 
 ## Run locally
 
@@ -32,6 +32,8 @@ GitHub Actions runs these checks with disposable PostgreSQL 18. `hardening-phase
 
 ## Operations
 
-Sessions expire after eight hours. Sign out revokes the current session; Sign out everywhere revokes all sessions for that user. Schema 5 rejects old cookie-only sessions, requiring a fresh sign-in. APIs return no-store responses, enforce Origin on writes, and return 429 with Retry-After when limited. `/api/health` checks storage and returns 503 when unavailable.
+New boards start empty. Manual saves use `/api/boards/{id}/operations`; unrelated edits can both succeed and stale edits return current values with 409. Board JSON is retained as a frozen migration snapshot. Sessions expire after eight hours. Sign out revokes the current session; Sign out everywhere revokes all sessions for that user. Schema 5 rejects old cookie-only sessions, requiring a fresh sign-in. APIs return no-store responses, enforce Origin on writes, and return 429 with Retry-After when limited. `/api/health` checks storage and returns 503 when unavailable.
+
+The requested account-preserving fresh start uses an explicit backed-up reset command; review [normalization and reset procedure](docs/HARDENING_PHASE2.md) before running it.
 
 See [database and release operations](docs/DATABASE_OPERATIONS.md), [Vercel deployment](docs/VERCEL_DEPLOYMENT.md), [Google sign-in](docs/GOOGLE_SIGN_IN.md), and [production recovery](docs/PRODUCTION_OPERATIONS.md). Historical hosted acceptance is recorded in [Part 21](docs/PART21_VALIDATION.md).

@@ -1,10 +1,14 @@
 from typing import Annotated
+import time
 
 from fastapi import APIRouter, Depends, HTTPException, Path
+from pydantic import ValidationError
 
 from app.auth import require_user
-from app.database import Database, SEED_PATH, begin_write, board_value, connection, decode_board, get_database_path, is_postgres
-from app.models import Board, BoardName, BoardRename, BoardState, BoardSummary, User
+from app.database import Database, begin_write, begin_read, board_value, connection, get_database_path, is_postgres
+from app.models import BoardName, BoardRename, BoardState, BoardSummary, User
+from app.normalization import empty_board, write_initial_board, read_normalized
+from app.operations import OperationBatch, diff_boards
 
 router = APIRouter(tags=["board"])
 CurrentUser = Annotated[User, Depends(require_user)]
@@ -15,9 +19,9 @@ ACCESS_SQL = """(user_id = ? OR EXISTS (SELECT 1 FROM board_memberships m
                 WHERE m.board_id = boards.id AND m.user_id = ?))"""
 
 
-def check_board_access(db, path: Database, board_id: int, user_id: int, *, owner: bool = False):
+def check_board_access(db, path: Database, board_id: int, user_id: int, *, owner: bool = False, lock: bool = True):
     # Every writer/removal locks this row before checking membership.
-    suffix = " FOR UPDATE" if is_postgres(path) else ""
+    suffix = " FOR UPDATE" if lock and is_postgres(path) else ""
     row = db.execute("SELECT user_id FROM boards WHERE id = ?" + suffix, (board_id,)).fetchone()
     if row is None or (row["user_id"] != user_id and db.execute(
         "SELECT 1 FROM board_memberships WHERE board_id = ? AND user_id = ?", (board_id, user_id),
@@ -42,28 +46,148 @@ def read_board(user: User, path: Database, board_id: int | None = None) -> Board
     if board_id is None:
         board_id = resolve_board_id(user, path)
     with connection(path) as db:
-        row = db.execute("SELECT board_json, revision FROM boards WHERE id = ? AND " + ACCESS_SQL, (board_id, user.id, user.id)).fetchone()
-    if row is None:
-        raise HTTPException(status_code=404, detail="Board not found")
-    return BoardState(revision=row["revision"], board=decode_board(row["board_json"]))
+        begin_read(db, path)
+        check_board_access(db, path, board_id, user.id, lock=False)
+        return read_normalized(db, board_id)
 
 
 def update_board(state: BoardState, user: User, path: Database, board_id: int | None = None) -> BoardState:
+    # Transitional assistant adapter. Manual clients use typed operations without a board revision precondition.
     if board_id is None:
         board_id = resolve_board_id(user, path)
     with connection(path) as db:
         begin_write(db, path)
         check_board_access(db, path, board_id, user.id)
-        # Out-of-range revisions cannot match a database integer.
-        revision = state.revision if state.revision <= 2**63 - 1 else -1
-        saved = db.execute(
-            "UPDATE boards SET board_json = ?, revision = revision + 1 WHERE id = ? AND revision = ? RETURNING revision",
-            (board_value(state.board, path), board_id, revision),
-        ).fetchone()
-        if saved is None:
-            raise HTTPException(status_code=409, detail="Board changed; reload before saving")
+        before = read_normalized(db, board_id)
+        if before.revision != state.revision:
+            raise HTTPException(409, 'Board changed; reload before saving')
+        operations = diff_boards(before.board, state.board)
+        if not operations:
+            db.execute('UPDATE boards SET revision = revision + 1 WHERE id = ?', (board_id,))
+            db.commit()
+            return read_normalized(db, board_id)
+        result = apply_in_transaction(db, path, board_id, user, OperationBatch(operations=operations))
         db.commit()
-    return BoardState(revision=state.revision + 1, board=state.board)
+        return result
+
+
+def card_record(db, board_id, card_id):
+    row = db.execute('SELECT * FROM cards WHERE board_id = ? AND id = ?', (board_id, card_id)).fetchone()
+    return dict(row) if row else None
+
+
+def conflict(current, message='This item changed; review the current values before retrying'):
+    raise HTTPException(409, {'message': message, 'current': current})
+
+
+def place_card(db, board_id, card_id, column_id, position):
+    ids = [r['id'] for r in db.execute('''SELECT id FROM cards WHERE board_id = ? AND column_id = ?
+        AND deleted_at IS NULL AND id <> ? ORDER BY position,id''', (board_id, column_id, card_id))]
+    ids.insert(len(ids) if position is None else min(position, len(ids)), card_id)
+    for index, id in enumerate(ids):
+        db.execute('UPDATE cards SET column_id = ?, position = ? WHERE board_id = ? AND id = ?',
+                   (column_id, index, board_id, id))
+
+
+def compact_column(db, board_id, column_id):
+    for index, row in enumerate(db.execute('''SELECT id FROM cards WHERE board_id = ? AND column_id = ?
+        AND deleted_at IS NULL ORDER BY position,id''', (board_id, column_id)).fetchall()):
+        db.execute('UPDATE cards SET position = ? WHERE board_id = ? AND id = ?', (index, board_id, row['id']))
+
+
+def apply_in_transaction(db, path, board_id, user, batch):
+    columns = {r['id']: dict(r) for r in db.execute('SELECT * FROM board_columns WHERE board_id = ?', (board_id,))}
+    initial = {r['id']: dict(r) for r in db.execute('SELECT * FROM cards WHERE board_id = ?', (board_id,))}
+    creates = {op.id: op for op in batch.operations if op.type == 'create_card'}
+    # Check the entire batch against its initial snapshot before changing any row.
+    for op in batch.operations:
+        if op.type == 'create_card':
+            if op.id in initial:
+                conflict(initial[op.id], 'This card ID already exists; restore deleted cards instead')
+            continue
+        current = columns.get(op.id) if op.type == 'rename_column' else initial.get(op.id)
+        if current is None and op.id in creates and op.type != 'rename_column':
+            current = {'version': 0}
+        if current is None:
+            raise HTTPException(404, 'Card or column not found')
+        if current['version'] != op.expected_version:
+            conflict(current)
+    now = int(time.time())
+    for op in batch.operations:
+        if op.type == 'rename_column':
+            db.execute('UPDATE board_columns SET title = ?, version = version + 1 WHERE board_id = ? AND id = ?',
+                       (op.title, board_id, op.id))
+            continue
+        if op.type == 'create_card':
+            if card_record(db, board_id, op.id):
+                conflict(card_record(db, board_id, op.id))
+            db.execute('''INSERT INTO cards (board_id,id,column_id,title,details,position,created_by,created_at,updated_at)
+                VALUES (?,?,?,?,?,0,?,?,?)''', (board_id, op.id, op.column_id, op.title, op.details, user.id, now, now))
+            place_card(db, board_id, op.id, op.column_id, op.position)
+            continue
+        card = card_record(db, board_id, op.id)
+        if card is None:
+            raise HTTPException(404, 'Card not found; create it before referencing it')
+        if (card['deleted_at'] is not None) != (op.type == 'restore_card'):
+            conflict(card, 'This card is deleted' if card['deleted_at'] is not None else 'This card is already live')
+        if op.type == 'update_card':
+            db.execute('UPDATE cards SET title = ?, details = ? WHERE board_id = ? AND id = ?',
+                       (op.title if op.title is not None else card['title'],
+                        op.details if op.details is not None else card['details'], board_id, op.id))
+        elif op.type == 'move_card':
+            place_card(db, board_id, op.id, op.column_id, op.position)
+            if card['column_id'] != op.column_id:
+                compact_column(db, board_id, card['column_id'])
+        elif op.type == 'delete_card':
+            db.execute('UPDATE cards SET deleted_at = ? WHERE board_id = ? AND id = ?', (now, board_id, op.id))
+            compact_column(db, board_id, card['column_id'])
+        elif op.type == 'restore_card':
+            db.execute('UPDATE cards SET deleted_at = NULL WHERE board_id = ? AND id = ?', (board_id, op.id))
+            place_card(db, board_id, op.id, op.column_id or card['column_id'], op.position)
+            db.execute('''DELETE FROM card_assignees WHERE board_id = ? AND card_id = ? AND user_id NOT IN
+                (SELECT user_id FROM boards WHERE id = ? UNION SELECT user_id FROM board_memberships WHERE board_id = ?)''',
+                       (board_id, op.id, board_id, board_id))
+        elif op.type in ('assign', 'unassign'):
+            member = db.execute('''SELECT 1 FROM boards WHERE id = ? AND (user_id = ? OR EXISTS
+                (SELECT 1 FROM board_memberships WHERE board_id = ? AND user_id = ?))''',
+                                (board_id, op.user_id, board_id, op.user_id)).fetchone()
+            if member is None and op.type == 'assign':
+                raise HTTPException(422, 'Choose the owner or a current board member')
+            if op.type == 'assign':
+                db.execute('''INSERT INTO card_assignees (board_id,card_id,user_id,assigned_by,assigned_at)
+                    VALUES (?,?,?,?,?) ON CONFLICT(board_id,card_id,user_id) DO NOTHING''',
+                           (board_id, op.id, op.user_id, user.id, now))
+            else:
+                db.execute('DELETE FROM card_assignees WHERE board_id = ? AND card_id = ? AND user_id = ?',
+                           (board_id, op.id, op.user_id))
+        db.execute('UPDATE cards SET version = version + 1, updated_at = ? WHERE board_id = ? AND id = ?',
+                   (now, board_id, op.id))
+    db.execute('UPDATE boards SET revision = revision + 1 WHERE id = ?', (board_id,))
+    try:
+        return read_normalized(db, board_id)
+    except ValidationError:
+        raise HTTPException(422, 'Board exceeds the 1 MB size limit; shorten card text or remove cards') from None
+
+
+@router.post('/boards/{board_id}/operations', response_model=BoardState)
+def apply_operations(board_id: BoardId, batch: OperationBatch, user: CurrentUser, path: DatabasePath):
+    with connection(path) as db:
+        begin_write(db, path)
+        check_board_access(db, path, board_id, user.id)
+        result = apply_in_transaction(db, path, board_id, user, batch)
+        db.commit()
+    return result
+
+
+@router.get('/boards/{board_id}/cards/{card_id:path}')
+def read_card(board_id: BoardId, card_id: Annotated[str, Path(min_length=1, max_length=128)], user: CurrentUser, path: DatabasePath):
+    with connection(path) as db:
+        begin_read(db, path)
+        check_board_access(db, path, board_id, user.id, lock=False)
+        card = card_record(db, board_id, card_id)
+        if card is None:
+            raise HTTPException(404, 'Card not found')
+        return card
 
 
 @router.get("/boards", response_model=list[BoardSummary])
@@ -77,13 +201,12 @@ def list_boards(user: CurrentUser, path: DatabasePath):
 
 @router.post("/boards", response_model=BoardSummary, status_code=201)
 def create_board(data: BoardName, user: CurrentUser, path: DatabasePath):
-    board = Board.model_validate_json(SEED_PATH.read_text(encoding="utf-8"))
-    for column in board.columns:
-        column.cards = []
+    board = empty_board()
     with connection(path) as db:
         begin_write(db, path)
         row = db.execute("""INSERT INTO boards (user_id, name, board_json) VALUES (?, ?, ?)
                             RETURNING id, name, revision""", (user.id, data.name, board_value(board, path))).fetchone()
+        write_initial_board(db, row['id'], user.id, board)
         db.commit()
     return dict(row)
 
@@ -91,11 +214,6 @@ def create_board(data: BoardName, user: CurrentUser, path: DatabasePath):
 @router.get("/boards/{board_id}", response_model=BoardState)
 def read_selected_board(board_id: BoardId, user: CurrentUser, path: DatabasePath):
     return read_board(user, path, board_id)
-
-
-@router.put("/boards/{board_id}", response_model=BoardState)
-def update_selected_board(board_id: BoardId, state: BoardState, user: CurrentUser, path: DatabasePath):
-    return update_board(state, user, path, board_id)
 
 
 @router.patch("/boards/{board_id}", response_model=BoardSummary)
@@ -111,13 +229,3 @@ def rename_board(board_id: BoardId, data: BoardRename, user: CurrentUser, path: 
             raise HTTPException(status_code=409, detail="Board changed; reload before saving")
         db.commit()
     return dict(row)
-
-
-@router.get("/board", response_model=BoardState)
-def read_initial_board(user: CurrentUser, path: DatabasePath):
-    return read_board(user, path)
-
-
-@router.put("/board", response_model=BoardState)
-def update_initial_board(state: BoardState, user: CurrentUser, path: DatabasePath):
-    return update_board(state, user, path)

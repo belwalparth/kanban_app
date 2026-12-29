@@ -4,6 +4,7 @@ import sqlite3
 import json
 from contextlib import asynccontextmanager
 from pathlib import Path
+from urllib.parse import urlsplit
 
 import psycopg
 from fastapi import FastAPI, Request
@@ -38,6 +39,9 @@ def create_app(
     url = database_url or os.environ.get("DATABASE_URL")
     if url and not is_postgres(url):
         raise RuntimeError("DATABASE_URL must be a PostgreSQL URL")
+    hostname = urlsplit(url).hostname if url else ''
+    if hostname and hostname.endswith('.neon.tech') and '-pooler' not in hostname:
+        raise RuntimeError('DATABASE_URL must use the Neon pooled endpoint; use the direct URL only for operator commands')
     secret = session_secret or os.environ.get("SESSION_SECRET")
     if environment != "local" and (not url or not secret or demo):
         raise RuntimeError("Cloud mode requires PostgreSQL, SESSION_SECRET, and disabled demo login")

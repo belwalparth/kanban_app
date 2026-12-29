@@ -2,7 +2,8 @@ import hashlib
 import json
 import sqlite3
 import time
-from contextlib import contextmanager
+from contextlib import contextmanager, ExitStack
+from contextvars import ContextVar
 from pathlib import Path
 
 import psycopg
@@ -15,7 +16,8 @@ from app.models import Board, User, MAX_CARD_TITLE, MAX_CARD_DETAILS, MAX_CARD_I
 SEED_PATH = Path(__file__).with_name("seed.json")
 Database = Path | str
 GOOGLE_ISSUER = "https://accounts.google.com"
-SCHEMA_VERSIONS = (1, 2, 3, 4, 5)
+SCHEMA_VERSIONS = (1, 2, 3, 4, 5, 6, 7)
+REQUEST_DATABASES = ContextVar('request_databases', default=None)
 
 
 def is_postgres(target: Database) -> bool:
@@ -39,13 +41,13 @@ class PostgresConnection:
 
 
 @contextmanager
-def connection(path: Database, *, timeout: float = 5.0):
+def _connection(path: Database, *, timeout: float = 5.0):
     if is_postgres(path):
         with psycopg.connect(path, connect_timeout=max(1, int(timeout)), row_factory=dict_row) as db:
             db.execute("SET LOCAL statement_timeout = '5s'")
             yield PostgresConnection(db)
         return
-    db = sqlite3.connect(path, timeout=timeout, isolation_level=None)
+    db = sqlite3.connect(path, timeout=timeout, isolation_level=None, check_same_thread=False)
     db.row_factory = sqlite3.Row
     try:
         db.execute("PRAGMA foreign_keys = ON")
@@ -55,6 +57,44 @@ def connection(path: Database, *, timeout: float = 5.0):
         raise
     finally:
         db.close()
+
+
+@contextmanager
+def connection(path: Database, *, timeout: float = 5.0):
+    scope = REQUEST_DATABASES.get()
+    if scope is None:
+        with _connection(path, timeout=timeout) as db:
+            yield db
+        return
+    key = str(path)
+    if key not in scope['connections']:
+        scope['connections'][key] = scope['stack'].enter_context(_connection(path, timeout=timeout))
+    db = scope['connections'][key]
+    depth = scope['depth'].get(key, 0)
+    scope['depth'][key] = depth + 1
+    try:
+        if depth == 0 and is_postgres(path):
+            db.execute("SET LOCAL statement_timeout = '5s'")
+        yield db
+        if depth == 0:
+            db.commit()  # End read transactions before provider calls, retaining only the pooled client connection.
+    except Exception:
+        if depth == 0:
+            db.rollback()
+        raise
+    finally:
+        scope['depth'][key] = depth
+
+
+def request_database_scope():
+    return {'connections': {}, 'depth': {}, 'stack': ExitStack()}
+
+
+def begin_read(db, target: Database):
+    if is_postgres(target):
+        db.execute('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY')
+    else:
+        db.execute('BEGIN')
 
 
 def begin_write(db, target: Database):
@@ -116,9 +156,13 @@ def verify_schema_contract(db) -> None:
         'SELECT bucket, subject, window_end, hits FROM rate_limits LIMIT 0',
     ):
         db.execute(sql)
+    db.execute('SELECT board_id,id,title,position,version FROM board_columns LIMIT 0')
+    db.execute('SELECT board_id,id,column_id,title,details,position,version,created_by,created_at,updated_at,deleted_at FROM cards LIMIT 0')
+    db.execute('SELECT board_id,card_id,user_id,assigned_by,assigned_at FROM card_assignees LIMIT 0')
+    db.execute('SELECT board_id,source_revision,active FROM normalized_boards LIMIT 0')
 
 
-def migrate(target: Database) -> None:
+def migrate(target: Database, *, expand_only=False) -> None:
     """Explicit transactional setup; never called by PostgreSQL app startup."""
     if not is_postgres(target):
         Path(target).parent.mkdir(parents=True, exist_ok=True)
@@ -131,12 +175,17 @@ def migrate(target: Database) -> None:
         if any(version not in SCHEMA_VERSIONS for version in versions):
             raise RuntimeError("Use the matching newer migration runner; startup may still be compatible")
         for version in SCHEMA_VERSIONS:
+            if expand_only and version > 6:
+                break
             if version in versions:
                 continue
             if version == 5:
                 violations = audit_input_limits(db)
                 if violations:
                     raise ValueError('Input limits exceeded; migration aborted: ' + json.dumps(violations))
+            if version == 7:
+                from app.normalization import backfill_boards
+                backfill_boards(db, target)
             engine = "postgres" if is_postgres(target) else "sqlite"
             sql = Path(__file__).with_name("migrations").joinpath(f"{version:03}_{engine}.sql").read_text()
             execute_migration(db, target, sql)
@@ -170,8 +219,8 @@ def initialize(path: Database, *, demo: bool = True) -> None:
                     db.backup(destination)
             elif versioned:
                 versions = [row["version"] for row in db.execute("SELECT version FROM schema_migrations").fetchall()]
-                if sorted(versions) in ([1], [1, 2], [1, 2, 3], [1, 2, 3, 4]):
-                    suffix = {1: ".pre-oauth.db", 2: ".pre-multiple-boards.db", 3: ".pre-sharing.db", 4: '.pre-safety.db'}[len(versions)]
+                if versions and sorted(versions) == list(range(1, max(versions) + 1)) and max(versions) < max(SCHEMA_VERSIONS):
+                    suffix = {1: ".pre-oauth.db", 2: ".pre-multiple-boards.db", 3: ".pre-sharing.db", 4: '.pre-safety.db'}.get(max(versions), '.pre-normalization.db')
                     backup = Path(str(path) + suffix)
                     if backup.exists():
                         raise RuntimeError("Upgrade backup already exists; migrate explicitly with a new backup path")
@@ -189,7 +238,8 @@ def initialize(path: Database, *, demo: bool = True) -> None:
         migrate(path)
     if not demo:
         return
-    seed = Board.model_validate_json(SEED_PATH.read_text(encoding="utf-8"))
+    from app.normalization import empty_board
+    seed = empty_board()
     with connection(path) as db:
         begin_write(db, path)
         db.execute("INSERT INTO users (username) VALUES (?) ON CONFLICT(username) DO NOTHING", ("user",))
@@ -204,7 +254,9 @@ def ensure_initial_board(db, path: Database, user_id: int, seed: Board) -> None:
         db.execute("SELECT id FROM users WHERE id = ? FOR UPDATE", (user_id,))
     existing = db.execute("SELECT id FROM boards WHERE user_id = ? ORDER BY id LIMIT 1", (user_id,)).fetchone()
     if existing is None:
-        db.execute("INSERT INTO boards (user_id, board_json) VALUES (?, ?)", (user_id, board_value(seed, path)))
+        row = db.execute("INSERT INTO boards (user_id, board_json) VALUES (?, ?) RETURNING id", (user_id, board_value(seed, path))).fetchone()
+        from app.normalization import write_initial_board
+        write_initial_board(db, row['id'], user_id, seed)
 
 
 def get_database_path(request: Request) -> Database:
@@ -262,7 +314,8 @@ def provision_google_user(path: Database, *, issuer: str, subject: str,
     if issuer not in (GOOGLE_ISSUER, "accounts.google.com") or not isinstance(subject, str) or not 1 <= len(subject) <= 255:
         raise ValueError("Invalid Google identity")
     username = f"google:{subject}"
-    seed = Board.model_validate_json(SEED_PATH.read_text(encoding="utf-8"))
+    from app.normalization import empty_board
+    seed = empty_board()
     with connection(path) as db:
         begin_write(db, path)
         db.execute("INSERT INTO users (username) VALUES (?) ON CONFLICT(username) DO NOTHING", (username,))

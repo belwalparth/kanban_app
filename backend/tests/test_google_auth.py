@@ -1,3 +1,4 @@
+from board_fixtures import initial_url, apply_snapshot
 """Real Authlib signature/claim checks with mocked Google discovery, keys, and token HTTP."""
 import hashlib
 import json
@@ -118,7 +119,7 @@ def test_code_flow_pkce_server_state_and_internal_session(google_app):
         assert session['expires_at'] == payload['expires_at']
     assert int(time.time()) + 28700 < payload["expires_at"] <= int(time.time()) + 28800
     assert client.get("/api/auth/session").json() == {"username": "Google Person", "id": payload["user_id"]}
-    assert client.get("/api/board").status_code == 200
+    assert client.get(initial_url(client)).status_code == 200
     with connection(path) as db:
         assert db.execute("SELECT count(*) FROM oauth_login_states").fetchone()[0] == 0
         assert db.execute("SELECT count(*) FROM users").fetchone()[0] == 1
@@ -169,7 +170,7 @@ def test_provider_or_signature_failure_consumes_attempt_without_login(google_app
     client.cookies.set(BINDING_COOKIE, binding)
     assert finish(client, params).headers["location"] == "/?auth_error=invalid"
     assert data["tokens"] == 1
-    assert client.get("/api/board").status_code == 401
+    assert client.get(initial_url(client)).status_code == 401
 
 
 def test_missing_nonce_rejected(google_app):
@@ -214,17 +215,17 @@ def test_cross_instance_callback_session_logout_and_private_boards(google_app):
         other_instance.cookies.set(BINDING_COOKIE, binding)
         assert finish(other_instance, params).headers["location"] == "/"
         first_session = other_instance.cookies.get(SESSION_COOKIE)
-        state = other_instance.get("/api/board").json()
+        state = other_instance.get(initial_url(other_instance)).json()
         state["board"]["columns"][0]["title"] = "First private"
-        assert other_instance.put("/api/board", json=state).status_code == 200
+        assert apply_snapshot(other_instance, initial_url(other_instance), state).status_code == 200
     client.cookies.set(SESSION_COOKIE, first_session, domain="testserver.local", path="/")
-    assert client.get("/api/board").json()["board"]["columns"][0]["title"] == "First private"
+    assert client.get(initial_url(client)).json()["board"]["columns"][0]["title"] == "First private"
     assert client.post("/api/auth/logout").status_code == 204
-    assert client.get("/api/board").status_code == 401
+    assert client.get(initial_url(client)).status_code == 401
     data["subject"] = "google-two"
     params = start(client, data)
     assert finish(client, params).headers["location"] == "/"
-    assert client.get("/api/board").json()["board"]["columns"][0]["title"] == "Backlog"
+    assert client.get(initial_url(client)).json()["board"]["columns"][0]["title"] == "Backlog"
     assert client.post("/api/auth/login", json={"username": "user", "password": "password"}).status_code == 403
 
 
@@ -309,9 +310,9 @@ def test_two_google_sessions_cannot_ai_edit_each_others_board(google_app):
     params = start(client, data)
     assert finish(client, params).headers["location"] == "/"
     first_cookie = client.cookies.get(SESSION_COOKIE)
-    first_board = client.get("/api/board").json()
+    first_board = client.get(initial_url(client)).json()
     first_board["board"]["columns"][0]["title"] = "First secret"
-    first_board = client.put("/api/board", json=first_board).json()
+    first_board = apply_snapshot(client, initial_url(client), first_board).json()
     # Model an independent browser: account switching in the same session now revokes it.
     client.cookies.clear()
     data["subject"] = "second-subject"
@@ -325,10 +326,10 @@ def test_two_google_sessions_cannot_ai_edit_each_others_board(google_app):
             return json.dumps({"reply": "Updated", "board": board})
     api = next(route.app for route in client.app.routes if route.path == "/api")
     api.dependency_overrides[get_ai_client] = AI
-    response = client.post("/api/chat", json={"revision": 0, "message": "Rename backlog"})
+    response = client.post(initial_url(client) + "/chat", json={"revision": 0, "message": "Rename backlog"})
     assert response.status_code == 200 and response.json()["updated"]
     client.cookies.set(SESSION_COOKIE, first_cookie, domain="testserver.local", path="/")
-    assert client.get("/api/board").json() == first_board
+    assert client.get(initial_url(client)).json() == first_board
 
 @pytest.mark.parametrize("claims", [
     {"iss": "accounts.google.com"},

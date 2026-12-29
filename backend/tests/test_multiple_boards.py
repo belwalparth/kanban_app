@@ -1,3 +1,5 @@
+from board_fixtures import initial_url, apply_snapshot
+from board_fixtures import sample_google, seed_board
 """Part 16 contract; store uses only temporary SQLite/disposable PostgreSQL."""
 import asyncio
 import json
@@ -26,7 +28,7 @@ from app.models import Board, BoardName, BoardRename, COLUMN_IDS
 
 
 def google(store, subject="owner"):
-    return provision_google_user(store, issuer=GOOGLE_ISSUER, subject=subject)
+    return sample_google(store, issuer=GOOGLE_ISSUER, subject=subject)
 
 
 @pytest.fixture
@@ -56,7 +58,7 @@ def version_two(store):
     scripts = Path(__file__).parents[1] / "app" / "migrations"
     with connection(store) as db:
         begin_write(db, store)
-        for table in ("user_sessions", "rate_limits", "schema_compatibility", "board_invitations", "board_memberships", "oauth_login_states", "google_identities", "boards", "users", "schema_migrations"):
+        for table in ("card_assignees", "cards", "board_columns", "normalized_boards", "user_sessions", "rate_limits", "schema_compatibility", "board_invitations", "board_memberships", "oauth_login_states", "google_identities", "boards", "users", "schema_migrations"):
             db.execute(f"DROP TABLE {table}")
         db.execute("CREATE TABLE schema_migrations (version INTEGER PRIMARY KEY)")
         for version in (1, 2):
@@ -137,10 +139,10 @@ def test_local_upgrade_has_one_backup_before_unique_constraint_removed(store, ve
     assert read_board(google(store, "old"), store).revision == 23
 
 
-def test_list_create_empty_and_legacy_routes_remain_on_initial_board(store, users, clients):
+def test_list_create_empty_and_initial_board_selection(store, users, clients):
     user, other = users
     client = clients(user)
-    initial = client.get("/api/board").json()
+    initial = client.get(initial_url(client)).json()
     original_id = resolve_board_id(user, store)
     created = client.post("/api/boards", json={"name": "  Project two  "})
     assert created.status_code == 201
@@ -154,7 +156,7 @@ def test_list_create_empty_and_legacy_routes_remain_on_initial_board(store, user
     assert [board["id"] for board in listed.json()] == [original_id, extra["id"]]
     assert all(set(board) == {"id", "name", "revision", "role"} for board in listed.json())
     initial["board"]["columns"][0]["title"] = "Initial only"
-    assert client.put("/api/board", json=initial).status_code == 200
+    assert apply_snapshot(client, initial_url(client), initial).status_code == 200
     assert client.get(f"/api/boards/{extra['id']}").json() == state
     assert len(list_boards(other, store)) == 1
     assert client.post("/api/boards", json={"name": "Project two"}).status_code == 201
@@ -163,21 +165,21 @@ def test_list_create_empty_and_legacy_routes_remain_on_initial_board(store, user
 def test_rename_and_document_saves_share_one_revision_only_on_selected_board(store, users, clients):
     user, _ = users
     client = clients(user)
-    initial = client.get("/api/board").json()
+    initial = client.get(initial_url(client)).json()
     extra = client.post("/api/boards", json={"name": "Second"}).json()
     url = f"/api/boards/{extra['id']}"
     stale = client.get(url).json()
     rename = client.patch(url, json={"name": " Renamed ", "revision": 0})
     assert rename.status_code == 200 and rename.json()["revision"] == 1
     assert rename.json()["name"] == "Renamed"
-    assert client.put(url, json=stale).status_code == 409
+    assert apply_snapshot(client, url, stale).status_code == 200  # Column edit is independent of the board name.
     assert client.patch(url, json={"name": "Stale", "revision": 0}).status_code == 409
     current = client.get(url).json()
     current["board"]["columns"][0]["title"] = "Different column name"
-    saved = client.put(url, json=current)
-    assert saved.status_code == 200 and saved.json()["revision"] == 2
+    saved = apply_snapshot(client, url, current)
+    assert saved.status_code == 200 and saved.json()["revision"] == 3
     assert client.patch(url, json={"name": "Still stale", "revision": 1}).status_code == 409
-    assert client.get("/api/board").json() == initial
+    assert client.get(initial_url(client)).json() == initial
     assert client.get(url).json() == saved.json()
     assert client.get("/api/boards").json()[1]["name"] == "Renamed"
 
@@ -240,10 +242,10 @@ def test_independent_board_saves_do_not_conflict_but_rename_and_save_of_same_boa
 def test_all_new_routes_require_auth_and_reject_foreign_or_unknown_boards(store, users, clients):
     owner, other = users
     client, stranger = clients(owner), clients()
-    before = client.get("/api/board").json()
+    before = client.get(initial_url(client)).json()
     for board_id in (resolve_board_id(other, store), 999999):
         url = f"/api/boards/{board_id}"
-        for method, path, payload in (("GET", url, None), ("PUT", url, before),
+        for method, path, payload in (("GET", url, None), ("POST", url + "/operations", {"operations": [{"type": "rename_column", "id": "backlog", "title": "Stolen", "expected_version": 0}]}),
                                       ("PATCH", url, {"name": "Stolen", "revision": 0}),
                                       ("POST", url + "/chat", {"message": "Change", "revision": 0})):
             response = client.request(method, path, **({"json": payload} if payload else {}))
@@ -252,7 +254,7 @@ def test_all_new_routes_require_auth_and_reject_foreign_or_unknown_boards(store,
             assert stranger.request(method, path, **({"json": payload} if payload else {})).status_code == 401
     assert stranger.get("/api/boards").status_code == 401
     assert stranger.post("/api/boards", json={"name": "No session"}).status_code == 401
-    assert client.get("/api/board").json() == before
+    assert client.get(initial_url(client)).json() == before
     assert len(list_boards(other, store)) == 1
 
 
@@ -260,7 +262,7 @@ def test_new_write_routes_keep_origin_protection(store, users, clients):
     client = clients(users[0])
     board_id = resolve_board_id(users[0], store)
     for method, url in (("POST", "/api/boards"), ("PATCH", f"/api/boards/{board_id}"),
-                        ("PUT", f"/api/boards/{board_id}"), ("POST", f"/api/boards/{board_id}/chat")):
+                        ("POST", f"/api/boards/{board_id}/operations"), ("POST", f"/api/boards/{board_id}/chat")):
         response = client.request(method, url, json={}, headers={"Origin": "https://foreign.example"})
         assert response.status_code == 403
         assert response.headers["cache-control"] == "no-store"

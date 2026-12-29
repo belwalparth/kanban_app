@@ -1,4 +1,8 @@
-# Shared-board API (Part 19)
+# Shared-board API
+
+Phase 2 changes: use GET `/api/boards/{id}` and POST `/api/boards/{id}/operations` for board data. Whole-board PUT and the duplicate `/api/board` and `/api/chat` aliases are removed; assistant requests remain `/api/boards/{id}/chat`. Owners/members share the operation engine and per-entity version checks. Member/invitation listing and inspection use read-only data transactions without board-row write locks; abuse counters remain a separate short transaction. Each request reuses one connection and closes transactions before provider waits.
+
+The invitation/owner permissions and routes documented below remain; the historical whole-document route entry is superseded. Source requires schema 7 and hosted release approval is pending.
 
 Local implementation contract; Part 20 adds the UI and Part 21 is the hosted release. See [user instructions](GOOGLE_SIGN_IN.md#sharing-boards-part-20-local-implementation).
 

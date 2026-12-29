@@ -7,7 +7,7 @@ import { ChatSidebar } from "@/components/ChatSidebar";
 import { useBoard } from "@/lib/use-board";
 import type { ChatMemory } from "@/lib/chat-api";
 import {
-  addCardToColumn, deleteCardFromColumn, editCardInColumn,
+  addCardToColumn, createCard, deleteCardFromColumn, editCardInColumn,
   moveCardBetweenColumns, renameColumnTitle, type Card,
 } from "@/lib/board";
 
@@ -25,7 +25,7 @@ export function BoardView({ boardId, name, locked, onSessionExpired, onPendingCh
 }) {
   const [draggedCard, setDraggedCard] = useState<{ cardId: string; sourceColumnId: string } | null>(null);
   const [dropTarget, setDropTarget] = useState<string | null>(null);
-  const [editor, setEditor] = useState<{ columnId: string; card?: Card } | null>(null);
+  const [editor, setEditor] = useState<{ columnId: string; card?: Card; draftId?: string } | null>(null);
   const [announcement, setAnnouncement] = useState("");
   const [assistantOpen, setAssistantOpen] = useState(false);
   const editorOpen = useRef(false);
@@ -44,7 +44,7 @@ export function BoardView({ boardId, name, locked, onSessionExpired, onPendingCh
   }, [onDraftChange]);
   function changeEditor(next: typeof editor) {
     editorOpen.current = next !== null;
-    setEditor(next);
+    setEditor(next && !next.card ? { ...next, draftId: next.draftId ?? createCard().id } : next);
     onDraftChange(editorOpen.current || dirtyColumns.current.size > 0);
   }
   const columns = state?.board.columns ?? [];
@@ -79,7 +79,7 @@ export function BoardView({ boardId, name, locked, onSessionExpired, onPendingCh
     if (card && !currentColumn) return;
     const result = await save(card
       ? moveCardBetweenColumns(editCardInColumn(columns, currentColumn!.id, card.id, { title, details }), currentColumn!.id, targetColumnId, card.id)
-      : addCardToColumn(columns, targetColumnId, title, details));
+      : addCardToColumn(columns, targetColumnId, title, details, editor.draftId));
     if (result === "saved") setAnnouncement(`${title} ${card ? "updated" : "created"}.`);
     if (result === "saved") changeEditor(null);
   }

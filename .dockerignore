@@ -3,6 +3,9 @@
 **/.git
 **/.vercel
 **/.venv
+**/.venv-win
+.tmp
+backend/app/static
 **/__pycache__
 **/.pytest_cache
 **/.uv-cache

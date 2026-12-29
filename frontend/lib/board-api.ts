@@ -1,9 +1,10 @@
 import type { Column } from "./board";
+import { deriveOperations, type Operation } from './operations';
 
 export type BoardState = { revision: number; board: { columns: Column[] } };
 export type BoardSummary = { id: number; name: string; revision: number; role?: "owner" | "member" };
 export class BoardApiError extends Error {
-  constructor(public status: number, public retryAfter?: string | null) { super("Board request failed"); }
+  constructor(public status: number, public retryAfter?: string | null, public current?: unknown) { super("Board request failed"); }
 }
 export function rateLimitMessage(error: BoardApiError) {
   const seconds = Number(error.retryAfter);
@@ -27,16 +28,23 @@ async function changeBoardMetadata(url: string, method: string, data: object): P
   if (!response.ok) throw new BoardApiError(response.status);
   return response.json();
 }
-export async function loadBoard(boardId?: number): Promise<BoardState> {
-  const response = await fetch(boardId === undefined ? "/api/board" : `/api/boards/${boardId}`, { credentials: "same-origin", cache: "no-store" });
+export async function loadBoard(boardId: number): Promise<BoardState> {
+  const response = await fetch(`/api/boards/${boardId}`, { credentials: "same-origin", cache: "no-store" });
   if (!response.ok) throw new BoardApiError(response.status);
   return response.json();
 }
-export async function saveBoard(state: BoardState, boardId?: number): Promise<BoardState> {
-  const response = await fetch(boardId === undefined ? "/api/board" : `/api/boards/${boardId}`, {
-    method: "PUT", credentials: "same-origin",
-    headers: { "Content-Type": "application/json" }, body: JSON.stringify(state),
+export async function saveBoard(state: BoardState, boardId: number, before: BoardState['board']): Promise<BoardState> {
+  const operations = deriveOperations(before.columns, state.board.columns);
+  return operations.length ? applyOperations(boardId, operations) : state;
+}
+export async function applyOperations(boardId: number, operations: Operation[]): Promise<BoardState> {
+  const response = await fetch(`/api/boards/${boardId}/operations`, {
+    method: "POST", credentials: "same-origin",
+    headers: { "Content-Type": "application/json" }, body: JSON.stringify({ operations }),
   });
-  if (!response.ok) throw new BoardApiError(response.status);
+  if (!response.ok) {
+    const detail = response.status === 409 ? (await response.json()).detail : undefined;
+    throw new BoardApiError(response.status, response.headers.get('Retry-After'), detail?.current);
+  }
   return response.json();
 }

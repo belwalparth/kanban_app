@@ -7,7 +7,8 @@ import uuid
 from fastapi import HTTPException, Request
 from starlette.responses import JSONResponse
 
-from app.database import begin_write, connection, get_database_path, hash_login_value
+from app.database import (begin_write, connection, get_database_path, hash_login_value,
+                          REQUEST_DATABASES, request_database_scope)
 
 MAX_REQUEST_BYTES = 2_000_000
 CSP = ("default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; "
@@ -60,6 +61,8 @@ class SafetyMiddleware:
         scope.setdefault('state', {})['request_id'] = request_id
         started = time.monotonic()
         status = 500
+        databases = request_database_scope()
+        database_token = REQUEST_DATABASES.set(databases)
 
         async def headers(message):
             nonlocal status
@@ -101,6 +104,8 @@ class SafetyMiddleware:
                 receive = buffered_receive
             await self.app(scope, receive, headers)
         finally:
+            databases['stack'].close()
+            REQUEST_DATABASES.reset(database_token)
             # Route template rather than URL/query: unknown paths and tokens are never logged.
             route = scope.get('route')
             logger.info(json.dumps({

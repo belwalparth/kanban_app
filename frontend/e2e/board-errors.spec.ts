@@ -7,8 +7,8 @@ test.beforeEach(async ({ page }) => {
 
 test("a failed card save retains the draft and an explicit retry persists it", async ({ page }) => {
   let fail = true;
-  await page.route("**/api/boards/1", async (route) => {
-    if (fail && route.request().method() === "PUT") await route.fulfill({ status: 503, json: { detail: "Unavailable" } });
+  await page.route("**/api/boards/1{,/operations}", async (route) => {
+    if (fail && route.request().method() === "POST") await route.fulfill({ status: 503, json: { detail: "Unavailable" } });
     else await route.fallback();
   });
   await page.goto("/");
@@ -29,8 +29,8 @@ test("conflicts load the latest board without replaying a rejected edit", async 
   let writes = 0;
   const latest = { revision: 3, board: { columns: structuredClone(DEFAULT_COLUMNS) } };
   latest.board.columns[0].title = "Changed in another tab";
-  await page.route("**/api/boards/1", async (route) => {
-    if (route.request().method() === "PUT") {
+  await page.route("**/api/boards/1{,/operations}", async (route) => {
+    if (route.request().method() === "POST") {
       writes += 1;
       conflict = true;
       await route.fulfill({ status: 409, json: { detail: "Conflict" } });
@@ -46,8 +46,8 @@ test("conflicts load the latest board without replaying a rejected edit", async 
 });
 
 test("an expired session during save removes the board and its draft", async ({ page, context }) => {
-  await page.route("**/api/boards/1", async (route) => {
-    if (route.request().method() === "PUT") await route.continue();
+  await page.route("**/api/boards/1{,/operations}", async (route) => {
+    if (route.request().method() === "POST") await route.continue();
     else await route.fallback();
   });
   await page.goto("/");
@@ -62,7 +62,7 @@ test("an expired session during save removes the board and its draft", async ({ 
 
 test("a failed initial board load offers retry instead of demo data", async ({ page }) => {
   let fail = true;
-  await page.route("**/api/boards/1", async (route) => {
+  await page.route("**/api/boards/1{,/operations}", async (route) => {
     if (fail) await route.fulfill({ status: 503, json: { detail: "Unavailable" } });
     else await route.fallback();
   });

@@ -1,3 +1,7 @@
+from pydantic import ValidationError
+from app.models import BoardState
+from board_fixtures import initial_url, apply_snapshot
+from board_fixtures import seed_board
 import json
 import time
 from base64 import b64encode
@@ -26,12 +30,12 @@ def database_path(client):
 
 
 def test_board_requires_session(client):
-    assert client.get("/api/board").status_code == 401
-    assert client.put("/api/board", json={"revision": 0, "board": {"columns": []}}).status_code == 401
+    assert client.get(initial_url(client)).status_code == 401
+    assert client.post("/api/boards/1/operations", json={"operations": [{"type": "rename_column", "id": "backlog", "title": "Private", "expected_version": 0}]}).status_code == 401
 
 
 def test_read_seed_board(authenticated):
-    response = authenticated.get("/api/board")
+    response = authenticated.get(initial_url(authenticated))
     assert response.status_code == 200
     state = response.json()
     assert state["revision"] == 0
@@ -42,10 +46,10 @@ def test_read_seed_board(authenticated):
 
 
 def test_all_card_operations_and_rename_round_trip(authenticated):
-    state = authenticated.get("/api/board").json()
+    state = authenticated.get(initial_url(authenticated)).json()
     columns = state["board"]["columns"]
     columns[0]["cards"].append({"id": "new-card", "title": " New task ", "details": ""})
-    created = authenticated.put("/api/board", json=state)
+    created = apply_snapshot(authenticated, initial_url(authenticated), state)
     assert created.status_code == 200
     state = created.json()
     assert state["revision"] == 1
@@ -56,26 +60,26 @@ def test_all_card_operations_and_rename_round_trip(authenticated):
     card.update(title=" Finished task ", details="First line\nSecond line")
     columns[4]["cards"].append(card)
     columns[3]["title"] = " Final review "
-    updated = authenticated.put("/api/board", json=state)
+    updated = apply_snapshot(authenticated, initial_url(authenticated), state)
     assert updated.status_code == 200
     state = updated.json()
     assert state["revision"] == 2
     assert state["board"]["columns"][3]["title"] == "Final review"
-    assert state["board"]["columns"][4]["cards"][-1] == {"id": "new-card", "title": "Finished task", "details": "First line\nSecond line"}
+    assert state["board"]["columns"][4]["cards"][-1] == {"id": "new-card", "title": "Finished task", "details": "First line\nSecond line", "version": 2}
     state["board"]["columns"][4]["cards"].pop()
-    deleted = authenticated.put("/api/board", json=state)
+    deleted = apply_snapshot(authenticated, initial_url(authenticated), state)
     assert deleted.status_code == 200
     assert deleted.json()["revision"] == 3
-    assert authenticated.get("/api/board").json() == deleted.json()
+    assert authenticated.get(initial_url(authenticated)).json() == deleted.json()
 
 
 @pytest.mark.parametrize("revision", [-1, True, 0.0, "0", None])
 def test_invalid_revision_does_not_write(authenticated, revision):
-    original = authenticated.get("/api/board").json()
+    original = authenticated.get(initial_url(authenticated)).json()
     submitted = deepcopy(original)
     submitted["revision"] = revision
-    assert authenticated.put("/api/board", json=submitted).status_code == 422
-    assert authenticated.get("/api/board").json() == original
+    assert authenticated.post(initial_url(authenticated) + "/operations", json={"operations": [{"type": "rename_column", "id": "backlog", "title": "Invalid", "expected_version": revision}]}).status_code == 422
+    assert authenticated.get(initial_url(authenticated)).json() == original
 
 
 @pytest.mark.parametrize("change", [
@@ -85,7 +89,7 @@ def test_invalid_revision_does_not_write(authenticated, revision):
     "extra-column-field", "extra-board-field", "extra-owner", "wrong-columns-type", "missing-board", "missing-revision",
 ])
 def test_invalid_board_is_rejected_without_writing(authenticated, change):
-    original = authenticated.get("/api/board").json()
+    original = authenticated.get(initial_url(authenticated)).json()
     state = deepcopy(original)
     columns = state["board"]["columns"]
     card = columns[0]["cards"][0]
@@ -109,76 +113,80 @@ def test_invalid_board_is_rejected_without_writing(authenticated, change):
     elif change == "wrong-columns-type": state["board"]["columns"] = {}
     elif change == "missing-board": del state["board"]
     elif change == "missing-revision": del state["revision"]
-    response = authenticated.put("/api/board", json=state)
+    with pytest.raises(ValidationError):
+        BoardState.model_validate(state)
+    response = authenticated.post(initial_url(authenticated) + "/operations", json=state)
     assert response.status_code == 422, response.text
-    assert authenticated.get("/api/board").json() == original
+    assert authenticated.get(initial_url(authenticated)).json() == original
 
 
 def test_malformed_json_is_rejected(authenticated):
-    original = authenticated.get("/api/board").json()
-    assert authenticated.put("/api/board", content="{", headers={"Content-Type": "application/json"}).status_code == 422
-    assert authenticated.get("/api/board").json() == original
+    original = authenticated.get(initial_url(authenticated)).json()
+    assert authenticated.post(initial_url(authenticated) + "/operations", content="{", headers={"Content-Type": "application/json"}).status_code == 422
+    assert authenticated.get(initial_url(authenticated)).json() == original
 
 
 def test_stale_revision_keeps_newer_board(authenticated):
-    original = authenticated.get("/api/board").json()
+    original = authenticated.get(initial_url(authenticated)).json()
     edited = deepcopy(original)
     edited["board"]["columns"][0]["title"] = "Saved first"
-    first = authenticated.put("/api/board", json=edited)
+    first = apply_snapshot(authenticated, initial_url(authenticated), edited)
     assert first.status_code == 200
-    assert authenticated.put("/api/board", json=original).status_code == 409
-    assert authenticated.get("/api/board").json() == first.json()
-    original["revision"] = 10**50
-    assert authenticated.put("/api/board", json=original).status_code == 409
+    assert apply_snapshot(authenticated, initial_url(authenticated), original).status_code == 409
+    assert authenticated.get(initial_url(authenticated)).json() == first.json()
+    assert authenticated.post(initial_url(authenticated) + "/operations", json={"operations": [{"type": "rename_column", "id": "backlog", "title": "Oversized version", "expected_version": 10**50}]}).status_code == 422
 
 
 def test_missing_board_returns_404_without_recreating_it(authenticated):
-    state = authenticated.get("/api/board").json()
+    state = authenticated.get(initial_url(authenticated)).json()
     with connection(database_path(authenticated)) as db:
         db.execute("DELETE FROM boards")
-    assert authenticated.get("/api/board").status_code == 404
-    assert authenticated.put("/api/board", json=state).status_code == 404
+    assert authenticated.get(initial_url(authenticated)).status_code == 404
+    assert apply_snapshot(authenticated, initial_url(authenticated), state).status_code == 404
 
 
 def test_removed_user_cannot_use_old_session_or_recreate_account(authenticated):
-    state = authenticated.get("/api/board").json()
+    state = authenticated.get(initial_url(authenticated)).json()
     path = database_path(authenticated)
     with connection(path) as db:
         db.execute("DELETE FROM users")
     assert authenticated.get("/api/auth/session").status_code == 401
-    assert authenticated.get("/api/board").status_code == 401
-    assert authenticated.put("/api/board", json=state).status_code == 401
+    assert authenticated.get(initial_url(authenticated)).status_code == 401
+    assert apply_snapshot(authenticated, initial_url(authenticated), state).status_code == 401
     assert authenticated.post("/api/auth/login", json={"username": "user", "password": "password"}).status_code == 401
     with connection(path) as db:
         assert db.execute("SELECT count(*) FROM users").fetchone()[0] == 0
 
 
 def test_users_can_only_read_and_update_their_own_boards(authenticated):
-    original = authenticated.get("/api/board").json()
+    original = authenticated.get(initial_url(authenticated)).json()
     second_board = deepcopy(original["board"])
     second_board["columns"][0]["title"] = "Other user's work"
     path = database_path(authenticated)
     with connection(path) as db:
         other_id = db.execute("INSERT INTO users (username) VALUES (?)", ("other",)).lastrowid
         db.execute("INSERT INTO boards (user_id, board_json) VALUES (?, ?)", (other_id, json.dumps(second_board)))
+        from app.models import Board
+        row = db.execute("SELECT id FROM boards WHERE user_id = ?", (other_id,)).fetchone()
+        seed_board(db, row["id"], other_id, Board.model_validate(second_board))
 
     # Account management is out of scope; issue a signed test session for the seeded second user.
     cookie = TimestampSigner("test-session-secret").sign(b64encode(json.dumps(create_session(path, other_id)).encode())).decode()
     with TestClient(authenticated.app, headers={"Origin": "http://testserver"}) as other:
         other.cookies.set(SESSION_COOKIE, cookie)
-        assert other.get("/api/board").json()["board"] == second_board
-        state = other.get("/api/board").json()
+        assert other.get(initial_url(other)).json()["board"] == second_board
+        state = other.get(initial_url(other)).json()
         state["board"]["columns"][0]["title"] = "Only other changed"
-        assert other.put("/api/board", json=state).status_code == 200
-        assert authenticated.get("/api/board").json() == original
+        assert apply_snapshot(other, initial_url(other), state).status_code == 200
+        assert authenticated.get(initial_url(authenticated)).json() == original
         malicious = deepcopy(original)
         malicious["user_id"] = other_id
-        assert authenticated.put("/api/board", json=malicious).status_code == 422
-        assert other.get("/api/board").json()["board"]["columns"][0]["title"] == "Only other changed"
+        assert authenticated.post(initial_url(authenticated) + "/operations", json={"operations": [{"type": "rename_column", "id": "backlog", "title": "Injected", "expected_version": 0}], "user_id": other_id}).status_code == 422
+        assert other.get(initial_url(other)).json()["board"]["columns"][0]["title"] == "Only other changed"
 
 
 def test_failed_write_rolls_back_board_revision_and_trigger_side_effects(authenticated):
-    original = authenticated.get("/api/board").json()
+    original = authenticated.get(initial_url(authenticated)).json()
     path = database_path(authenticated)
     with connection(path) as db:
         db.execute("""CREATE TRIGGER fail_save AFTER UPDATE ON boards BEGIN
@@ -187,28 +195,28 @@ def test_failed_write_rolls_back_board_revision_and_trigger_side_effects(authent
         END""")
     state = deepcopy(original)
     state["board"]["columns"][0]["title"] = "Must roll back"
-    response = authenticated.put("/api/board", json=state)
+    response = apply_snapshot(authenticated, initial_url(authenticated), state)
     assert response.status_code == 500
     assert response.json() == {"detail": "Database operation failed"}
-    assert authenticated.get("/api/board").json() == original
+    assert authenticated.get(initial_url(authenticated)).json() == original
     with connection(path) as db:
         assert db.execute("SELECT count(*) FROM users WHERE username = 'transient'").fetchone()[0] == 0
 
 
 def test_busy_database_returns_503_without_writing(authenticated, monkeypatch):
-    original = authenticated.get("/api/board").json()
+    original = authenticated.get(initial_url(authenticated)).json()
     path = database_path(authenticated)
     monkeypatch.setattr(boards, "connection", lambda path: connection(path, timeout=0.05))
     with connection(path) as lock:
         lock.execute("BEGIN IMMEDIATE")
-        response = authenticated.put("/api/board", json=original)
+        response = apply_snapshot(authenticated, initial_url(authenticated), original)
         assert response.status_code == 503
         lock.rollback()
-    assert authenticated.get("/api/board").json() == original
+    assert authenticated.get(initial_url(authenticated)).json() == original
 
 
 def test_concurrent_saves_allow_exactly_one_winner(authenticated):
-    original = authenticated.get("/api/board").json()
+    original = authenticated.get(initial_url(authenticated)).json()
     cookie = authenticated.cookies.get(SESSION_COOKIE)
     barrier = Barrier(2)
 
@@ -218,22 +226,22 @@ def test_concurrent_saves_allow_exactly_one_winner(authenticated):
         with TestClient(authenticated.app, headers={"Origin": "http://testserver"}) as tab:
             tab.cookies.set(SESSION_COOKIE, cookie)
             barrier.wait(timeout=10)
-            return tab.put("/api/board", json=state)
+            return apply_snapshot(tab, initial_url(tab), state)
 
     with ThreadPoolExecutor(max_workers=2) as pool:
         responses = list(pool.map(save, ["Tab A", "Tab B"]))
     assert sorted(response.status_code for response in responses) == [200, 409]
     winner = next(response.json() for response in responses if response.status_code == 200)
     assert winner["revision"] == 1
-    assert authenticated.get("/api/board").json() == winner
+    assert authenticated.get(initial_url(authenticated)).json() == winner
 
 
 def test_saved_empty_board_survives_app_restart_and_relogin(authenticated, tmp_path):
-    state = authenticated.get("/api/board").json()
+    state = authenticated.get(initial_url(authenticated)).json()
     for column in state["board"]["columns"]:
         column["cards"] = []
-    saved = authenticated.put("/api/board", json=state).json()
+    saved = apply_snapshot(authenticated, initial_url(authenticated), state).json()
     authenticated.post("/api/auth/logout")
     with TestClient(create_app(tmp_path, database_path=database_path(authenticated)), headers={"Origin": "http://testserver"}) as restarted:
         restarted.post("/api/auth/login", json={"username": "user", "password": "password"})
-        assert restarted.get("/api/board").json() == saved
+        assert restarted.get(initial_url(restarted)).json() == saved

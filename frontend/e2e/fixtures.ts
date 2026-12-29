@@ -1,6 +1,7 @@
 import { test as base, expect } from "@playwright/test";
 import { DEFAULT_COLUMNS } from "../lib/board";
 import type { BoardState } from "../lib/board-api";
+import { applyMockOperations } from '../test/apply-operations';
 
 // Isolate ordinary browser checks so they never reset or edit the user's real board.
 export const test = base.extend<{ boardMock: void; boardStore: { state: BoardState; name: string; additional: Map<number, { name: string; state: BoardState }> } }>({
@@ -29,13 +30,18 @@ export const test = base.extend<{ boardMock: void; boardStore: { state: BoardSta
         await route.fulfill({ json: { id, name, revision: board.state.revision } });
         return;
       }
-      if (route.request().method() === "PUT") {
-        const next = route.request().postDataJSON() as BoardState;
-        if (next.revision !== board.state.revision) { await route.fulfill({ status: 409, json: { detail: "Conflict" } }); return; }
-        board.state = { ...next, revision: next.revision + 1 };
-        if (id === 1) boardStore.state = board.state;
-      }
       await route.fulfill({ json: board.state });
+    });
+    await page.route('**/api/boards/*/operations', async route => {
+      const id = Number(new URL(route.request().url()).pathname.split('/').at(-2));
+      const state = id === 1 ? boardStore.state : boardStore.additional.get(id)?.state;
+      if (!state) { await route.fulfill({ status: 404, json: { detail: 'Board not found' } }); return; }
+      try {
+        const next = applyMockOperations(state, route.request().postDataJSON().operations);
+        if (id === 1) boardStore.state = next;
+        else boardStore.additional.get(id)!.state = next;
+        await route.fulfill({ json: next });
+      } catch { await route.fulfill({ status: 409, json: { detail: 'Conflict' } }); }
     });
     await use();
   }, { auto: true }],

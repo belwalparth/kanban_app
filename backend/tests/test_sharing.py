@@ -1,3 +1,4 @@
+from board_fixtures import initial_url, apply_snapshot
 """Part 19 contract on temporary SQLite and explicitly disposable PostgreSQL."""
 import asyncio
 import json
@@ -62,18 +63,18 @@ def test_two_members_share_edits_without_exposing_other_boards(store, people):
         assert next(b for b in listed if b["id"] == board_id)["role"] == "member"
         assert private not in [b["id"] for b in listed]
         assert member.get(f"/api/boards/{private}").status_code == 404
-        assert member.get("/api/board").json() != {}  # Legacy route remains the member's own board.
+        assert member.get(initial_url(member)).json() != {}  # Legacy route remains the member's own board.
         assert member.get(url).json() == original
     changed = first.get(url).json()
     changed["board"]["columns"][0]["title"] = "Shared column"
     changed["board"]["columns"][1]["cards"].append({"id": "member-card", "title": "Shared task", "details": "Collaborative"})
-    assert first.put(url, json=changed).status_code == 200
-    assert second.put(url, json=original).status_code == 409
+    assert apply_snapshot(first, url, changed).status_code == 200
+    assert apply_snapshot(second, url, original).status_code == 409
     assert second.get(url).json() == owner.get(url).json()
     assert outsider.get(url).status_code == 404
     members = owner.get(url + "/members").json()
     assert [m["user_id"] for m in members] == [users[1].id, users[2].id]
-    assert first.get("/api/board").json()["revision"] == 0
+    assert first.get(initial_url(first)).json()["revision"] == 0
 
 
 def test_tokens_hash_only_duplicates_replay_and_removal(store, people):

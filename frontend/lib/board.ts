@@ -2,12 +2,14 @@ export type Card = {
   id: string;
   title: string;
   details: string;
+  version?: number;
 };
 
 export type Column = {
   id: string;
   title: string;
   cards: Card[];
+  version?: number;
 };
 
 const makePersistedId = (prefix: string, seed: number) => `${prefix}-${seed}`;
@@ -59,16 +61,16 @@ export const DEFAULT_COLUMNS: Column[] = [
   },
 ];
 
-export const createCard = (title = "New card", details = "Add some details here.") => ({
-  id: makeRuntimeId("card"),
+export const createCard = (title = "New card", details = "Add some details here.", id = makeRuntimeId("card")) => ({
+  id,
   title,
   details,
 });
 
-export const addCardToColumn = (columns: Column[], columnId: string, title = "New card", details = "Add some details here.") =>
+export const addCardToColumn = (columns: Column[], columnId: string, title = "New card", details = "Add some details here.", id?: string) =>
   columns.map((column) =>
     column.id === columnId
-      ? { ...column, cards: [...column.cards, createCard(title, details)] }
+      ? { ...column, cards: [...column.cards, createCard(title, details, id)] }
       : column,
   );
 

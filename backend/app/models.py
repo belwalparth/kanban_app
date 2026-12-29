@@ -26,12 +26,14 @@ class Card(StrictModel):
     id: Identifier
     title: Title
     details: Annotated[str, StringConstraints(max_length=MAX_CARD_DETAILS)]
+    version: Annotated[int, Field(ge=0)] = 0
 
 
 class Column(StrictModel):
     id: ColumnId
     title: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=MAX_COLUMN_TITLE)]
     cards: list[Card]
+    version: Annotated[int, Field(ge=0)] = 0
 
 
 class Board(StrictModel):

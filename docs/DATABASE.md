@@ -1,8 +1,14 @@
 # Database design
 
+## Phase 2 normalized contract
+
+Source requires schema 7. Migration 6 adds `board_columns(board_id,id,title,position,version)`, `cards(board_id,id,column_id,title,details,position,version,created_by,created_at,updated_at,deleted_at)`, the assignment relation needed for typed assign/unassign, and per-board backfill markers. Card PK is `(board_id,id)`; the column FK includes board_id. The live-card index covers `(board_id,column_id,position)` with `deleted_at IS NULL`. SQL enforces field limits and nonnegative positions/versions. The five fixed column IDs and their order remain.
+
+Migration 7 verifies/backfills each board, activates normalized reads/writes, raises the compatibility floor to 7 and freezes JSON updates with a database trigger. `board_json` is preserved; its removal needs a later approved contract release. New boards are empty. The user chose an account-preserving fresh start for local and production data; production reset/migration/deployment remain pending release approval. See [Phase 2 operations and reset plan](HARDENING_PHASE2.md). Historical contracts below are superseded where they describe whole-document saves.
+
 ## Phase 1 safety foundations
 
-Current source requires schema 5; hosted release remains at the last recorded schema 4 until approved migration/deployment. Migration 5 adds `schema_compatibility(id, minimum_app_schema)`, `user_sessions(token_hash, user_id, expires_at)` and `rate_limits(bucket, subject, window_end, hits)`, with session/user/expiry and rate-expiry indexes. Sessions reference users with cascade deletion. Rate subjects are hashed user IDs or peer IPs, never emails or tokens. Triggers bound individual JSON field lengths on insert/update. See [operations and compatibility](DATABASE_OPERATIONS.md).
+Phase 1 introduced schema 5; current Phase 2 source requires schema 7; hosted release remains at the last recorded schema 4 until approved migration/deployment. Migration 5 adds `schema_compatibility(id, minimum_app_schema)`, `user_sessions(token_hash, user_id, expires_at)` and `rate_limits(bucket, subject, window_end, hits)`, with session/user/expiry and rate-expiry indexes. Sessions reference users with cascade deletion. Rate subjects are hashed user IDs or peer IPs, never emails or tokens. Triggers bound individual JSON field lengths on insert/update. See [operations and compatibility](DATABASE_OPERATIONS.md).
 
 Boards still use whole-document JSON and revisions. Normalization, assignment, history and assistant operations are later phases awaiting approval. First sign-in still seeds sample cards; making all newly created boards empty belongs to Phase 2. Existing sharing contracts below remain active.
 
@@ -16,7 +22,7 @@ Requested 2026-11-21. This section supersedes the historical one-board-per-user 
 
 Schema migration 3 removes the unique constraint on `boards.user_id`, adds a nonblank board `name` of at most 100 characters (default `My board` for existing rows), and indexes `(user_id, id)`. Preserve every existing board ID, owner, JSON document, and revision. SQLite rebuilds only the boards table inside the migration transaction; PostgreSQL alters the existing table. Existing identities and OAuth attempts remain unchanged. Keep names outside board JSON; duplicate names are allowed.
 
-Each owner can create several boards. New additional boards contain the five fixed columns with their standard titles and no cards. Initial Google/demo provisioning still creates just one seeded board, transactionally serialized per user. Returning sign-ins never reset or duplicate boards. Each board has its own revision; renaming the board and replacing its contents both conditionally increment that revision.
+Each owner can create several boards. New additional boards contain the five fixed columns with their standard titles and no cards. Initial Google/demo provisioning now creates one empty board, transactionally serialized per user (Phase 2). Returning sign-ins never reset or duplicate boards. Each board has its own revision; renaming the board and replacing its contents both conditionally increment that revision.
 
 The session identifies the user; the route identifies the board. Every list/read/rename/save/chat operation filters by authenticated owner. A missing or foreign board returns the same 404. List/create/rename return only `{id, name, revision}` metadata; loading a board returns the existing `{revision, board}` document envelope. Board names are trimmed, nonblank strings, at most 100 characters; unknown request fields are rejected.
 
@@ -156,7 +162,7 @@ In Part 6, before accepting application requests:
 1. Read `DATABASE_PATH`, create its parent directory if needed, and connect to SQLite. Opening the configured path creates a database file if absent.
 2. Enable foreign keys for that connection. Initialize the two tables and seed records in a transaction; commit only after the whole initialization succeeds.
 3. Insert username `user` only if absent, then look up its generated ID. Do not rely on an assumed numeric ID.
-4. Insert that user's seed board at revision 0 only if its board row is absent. Preserve every existing document and revision, including an intentionally empty board.
+4. Insert that user's empty board at revision 0 only if its board row is absent. Preserve every existing document and revision, including an intentionally empty board.
 5. Close initialization connections. Use a short-lived connection per backend operation with foreign keys enabled and a bounded SQLite busy timeout. No global connection shared across request threads.
 
 Backend database calls should run in synchronous routes/dependencies or the thread pool; do not block an async event loop with SQLite work. The local MVP can keep SQLite's default journal mode and normal short transactions; no WAL configuration or connection pool is required.
@@ -266,7 +272,7 @@ Use the existing SQLite users/boards tables unchanged and add equivalent identit
 
 Cloud startup checks configuration and connects to an already migrated database; it never seeds the shared demo user. Local SQLite initialization may seed the demo user/board only when local demo login is explicitly enabled. Preserve existing SQLite rows even when demo login is disabled.
 
-After all Google/token/state validation succeeds, use one short transaction to resolve or create the internal user, identity, and seed board. Serialize same-subject first sign-ins using the unique internal username and identity constraints: insert the internal username with conflict handling, select its ID, then insert identity/board if absent. Check that any conflicting identity belongs to that internal user; roll back if inconsistent. Existing local `user` is never selected for Google sign-in. Use canonical `(issuer, subject)` for returning-user lookup, update only optional profile fields, and preserve the existing board/revision. No session is issued before commit. Failures roll back all newly created rows; repeated/concurrent successful sign-ins converge on one user/identity/board.
+After all Google/token/state validation succeeds, use one short transaction to resolve or create the internal user, identity, and empty board. Serialize same-subject first sign-ins using the unique internal username and identity constraints: insert the internal username with conflict handling, select its ID, then insert identity/board if absent. Check that any conflicting identity belongs to that internal user; roll back if inconsistent. Existing local `user` is never selected for Google sign-in. Use canonical `(issuer, subject)` for returning-user lookup, update only optional profile fields, and preserve the existing board/revision. No session is issued before commit. Failures roll back all newly created rows; repeated/concurrent successful sign-ins converge on one user/identity/board.
 
 ### OAuth attempts
 

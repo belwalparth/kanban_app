@@ -105,10 +105,10 @@ Missing identity/session/storage configuration must fail cloud startup clearly w
 ## Request walkthrough
 
 1. The CDN serves the public login UI. Google sign-in navigates to the same-origin start endpoint; instance A records a browser-bound attempt and redirects to Google.
-2. Google returns to the registered callback on the same browser origin. Instance B consumes the attempt through PostgreSQL, verifies Google identity, and commits a new user/identity/seed board together if needed. It issues the signed session and redirects to `/`.
+2. Google returns to the registered callback on the same browser origin. Instance B consumes the attempt through PostgreSQL, verifies Google identity, and commits a new user/identity/empty board together if needed. It issues the signed session and redirects to `/`.
 3. Another instance validates the session, resolves its internal user, and reads only that user's board. No browser-provided user ID or email selects ownership.
 4. Manual edits validate the board and conditionally increment its stored revision. Chat reads the owned board, closes the connection, calls OpenRouter, then conditionally commits against the original revision. A concurrent edit produces 409.
-5. Logout revokes the current database session and clears browser credentials/private UI state; sign out everywhere revokes all sessions for that user. Expiry returns 401. Phase 1 changes require schema 5 and fresh sign-in for old cookies. New instances and redeployment keep boards and pending OAuth attempts in PostgreSQL. Cookie validation remains stable with the same configured secret; preview secrets/data remain separate.
+5. Logout revokes the current database session and clears browser credentials/private UI state; sign out everywhere revokes all sessions for that user. Expiry returns 401. Current source requires schema 7 and fresh sign-in for old cookies. New instances and redeployment keep boards and pending OAuth attempts in PostgreSQL. Cookie validation remains stable with the same configured secret; preview secrets/data remain separate.
 
 ## Remaining setup prerequisites
 
