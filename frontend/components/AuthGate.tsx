@@ -66,7 +66,7 @@ export function AuthGate() {
   </>;
   if (user) return <>
     {error && <p className="auth-banner" role="alert">{error}</p>}
-    <KanbanBoard key={user.id ?? user.username} username={user.username} onSignOut={() => handleSignOut()} onSignOutEverywhere={() => handleSignOut(true)} signingOut={signingOut} onSessionExpired={handleSessionExpired} />
+    <KanbanBoard key={user.id ?? user.username} username={user.username} userId={user.id} onSignOut={() => handleSignOut()} onSignOutEverywhere={() => handleSignOut(true)} signingOut={signingOut} onSessionExpired={handleSessionExpired} />
   </>;
 
   return <>

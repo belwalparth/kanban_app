@@ -5,6 +5,29 @@ import { saveBoard } from './board-api';
 
 afterEach(() => vi.unstubAllGlobals());
 
+it('creates a card and its assignees in one batch using the initial zero version', () => {
+  const before = structuredClone(DEFAULT_COLUMNS);
+  const after = structuredClone(before);
+  after[0].cards.push({ id: 'team-card', title: 'Team card', details: '', assignee_ids: [1, 2] });
+  expect(deriveOperations(before, after)).toEqual([
+    { type: 'create_card', id: 'team-card', column_id: 'backlog', title: 'Team card', details: '', position: 2 },
+    { type: 'assign', id: 'team-card', user_id: 1, expected_version: 0 },
+    { type: 'assign', id: 'team-card', user_id: 2, expected_version: 0 },
+  ]);
+});
+
+it('changes assignees without changing card text or unrelated cards', () => {
+  const before = structuredClone(DEFAULT_COLUMNS);
+  before[0].cards[0].assignee_ids = [1, 2];
+  before[0].cards[0].version = 4;
+  const after = structuredClone(before);
+  after[0].cards[0].assignee_ids = [2, 3];
+  expect(deriveOperations(before, after)).toEqual([
+    { type: 'unassign', id: 'card-1', user_id: 1, expected_version: 4 },
+    { type: 'assign', id: 'card-1', user_id: 3, expected_version: 4 },
+  ]);
+});
+
 it('sends only the edited entity with its original version', async () => {
   const before = structuredClone(DEFAULT_COLUMNS);
   before[0].cards[0].version = 8;

@@ -226,3 +226,14 @@ h1 { font-size: clamp(32px, 3.3vw, 48px); font-weight: 700; line-height: 1.1; le
 .invitation-actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 22px; }
 .invitation-banner { margin: 20px; padding: 16px; border-left: 3px solid var(--gold); background: white; }
 @media (max-width: 700px) { .invitation-panel { margin: 30px 16px; padding: 20px; } .share-dialog { padding: 20px; } }
+.assignee-filter { display: flex; align-items: center; gap: 8px; color: #032147; font-size: 14px; }
+.assignee-filter select { max-width: 180px; min-height: 34px; border: 1px solid #adb5c0; border-radius: 4px; color: #032147; background: white; font: inherit; }
+.assignee-picker { margin: 16px 0; padding: 12px; border: 1px solid #adb5c0; border-radius: 4px; color: #032147; font-size: 14px; }
+.assignee-picker .assignee-option { display: flex; align-items: center; gap: 8px; margin: 8px 0; font-size: 14px; }
+.card-dialog .assignee-option input { width: 18px; height: 18px; margin: 0; padding: 0; accent-color: #753991; }
+.card-assignees { display: flex; flex-wrap: wrap; gap: 4px; margin: 10px 0; }
+.assignee-initials { display: inline-flex; align-items: center; justify-content: center; min-width: 28px; height: 28px; padding: 2px; border: 1px solid #adb5c0; border-radius: 50%; background: #f0edf4; color: #032147; font-size: 12px; font-weight: 600; }
+.board-settings p { color: #032147; font-size: 14px; line-height: 1.5; }
+.settings-actions, .board-confirmation { display: flex; flex-wrap: wrap; gap: 10px; margin: 16px 0; }
+.board-confirmation p { width: 100%; }
+@media (max-width: 640px) { .board-toolbar { flex-wrap: wrap; gap: 12px; } .assignee-filter { order: 3; width: 100%; } .assignee-filter select { flex: 1; max-width: 100%; } }

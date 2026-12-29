@@ -36,6 +36,11 @@ export function deriveOperations(before: Column[], after: Column[]): Operation[]
         if (previous.column !== column.id || reordered)
           operations.push({ type: 'move_card', id: card.id, column_id: column.id, position, expected_version });
       }
+      const assignedBefore = new Set(previous?.card.assignee_ids ?? []);
+      const assignedAfter = new Set(card.assignee_ids ?? []);
+      const expected_version = previous?.card.version ?? 0;
+      for (const user_id of assignedBefore) if (!assignedAfter.has(user_id)) operations.push({ type: 'unassign', id: card.id, user_id, expected_version });
+      for (const user_id of assignedAfter) if (!assignedBefore.has(user_id)) operations.push({ type: 'assign', id: card.id, user_id, expected_version });
     });
   }
   return operations;

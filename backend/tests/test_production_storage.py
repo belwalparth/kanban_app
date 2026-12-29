@@ -47,7 +47,9 @@ def test_identity_profile_and_email_are_not_ownership(store):
     saved = update_board(saved, first, store)
     again = google(store, email="new@example.test")
     assert again.id == first.id
-    assert read_board(again, store) == saved
+    current = read_board(again, store)
+    assert current.board == saved.board and current.revision == saved.revision
+    assert current.people[0].user_id == first.id and current.people[0].role == 'owner'
     other = google(store, "two", email="new@example.test")
     assert other.id != first.id
     assert read_board(other, store).revision == 0

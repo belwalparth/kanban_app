@@ -8,7 +8,8 @@ export function applyMockOperations(state: BoardState, operations: Operation[]):
     if (op.type === 'create_card') continue;
     const original = op.type === 'rename_column' ? state.board.columns.find(c => c.id === op.id)
       : state.board.columns.flatMap(c => c.cards).find(c => c.id === op.id);
-    if (!original || (original.version ?? 0) !== op.expected_version) throw new Error('Conflict');
+    const created = operations.some(item => item.type === 'create_card' && item.id === op.id);
+    if ((!original && !created) || (original?.version ?? 0) !== op.expected_version) throw new Error('Conflict');
   }
   for (const op of operations) {
     if (op.type === 'rename_column') {
@@ -25,6 +26,8 @@ export function applyMockOperations(state: BoardState, operations: Operation[]):
         card.title = op.title ?? card.title;
         card.details = op.details ?? card.details;
       } else if (op.type === 'delete_card') source.cards = source.cards.filter(k => k.id !== op.id);
+      else if (op.type === 'assign') card.assignee_ids = [...new Set([...(card.assignee_ids ?? []), op.user_id])];
+      else if (op.type === 'unassign') card.assignee_ids = (card.assignee_ids ?? []).filter(id => id !== op.user_id);
       else if (op.type === 'move_card') {
         source.cards = source.cards.filter(k => k.id !== op.id);
         const target = next.board.columns.find(c => c.id === op.column_id)!;

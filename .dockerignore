@@ -20,5 +20,6 @@ backend/app/static
 **/test-results
 **/playwright-report
 **/*.tsbuildinfo
+**/debug.log
 docs
 scripts

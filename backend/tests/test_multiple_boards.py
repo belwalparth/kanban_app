@@ -58,7 +58,7 @@ def version_two(store):
     scripts = Path(__file__).parents[1] / "app" / "migrations"
     with connection(store) as db:
         begin_write(db, store)
-        for table in ("card_assignees", "cards", "board_columns", "normalized_boards", "user_sessions", "rate_limits", "schema_compatibility", "board_invitations", "board_memberships", "oauth_login_states", "google_identities", "boards", "users", "schema_migrations"):
+        for table in ("board_events", "card_assignees", "cards", "board_columns", "normalized_boards", "user_sessions", "rate_limits", "schema_compatibility", "board_invitations", "board_memberships", "oauth_login_states", "google_identities", "boards", "users", "schema_migrations"):
             db.execute(f"DROP TABLE {table}")
         db.execute("CREATE TABLE schema_migrations (version INTEGER PRIMARY KEY)")
         for version in (1, 2):

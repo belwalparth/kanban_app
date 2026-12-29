@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { BoardView } from "./BoardView";
 import { ShareDialog } from "./ShareDialog";
+import { BoardSettings } from './BoardSettings';
 import { BoardApiError, createBoard, listBoards, renameBoard, type BoardSummary } from "@/lib/board-api";
 import type { ChatMemory } from "@/lib/chat-api";
 
@@ -13,8 +14,9 @@ function writeBoardURL(id: number, replace = false) {
   window.history[replace ? "replaceState" : "pushState"](null, "", url);
 }
 
-export function KanbanBoard({ username, onSignOut, onSignOutEverywhere, signingOut = false, onSessionExpired }: {
+export function KanbanBoard({ username, userId, onSignOut, onSignOutEverywhere, signingOut = false, onSessionExpired }: {
   username?: string;
+  userId?: number;
   onSignOut?: () => void;
   onSignOutEverywhere?: () => void;
   signingOut?: boolean;
@@ -36,6 +38,7 @@ export function KanbanBoard({ username, onSignOut, onSignOutEverywhere, signingO
   const [managementError, setManagementError] = useState("");
   const [chatMemory, setChatMemory] = useState<Record<number, ChatMemory>>({});
   const [sharing, setSharing] = useState(false);
+  const [settings, setSettings] = useState(false);
   const [accessNotice, setAccessNotice] = useState("");
   const nameInput = useRef<HTMLInputElement>(null);
   const formTrigger = useRef<HTMLElement | null>(null);
@@ -46,6 +49,7 @@ export function KanbanBoard({ username, onSignOut, onSignOutEverywhere, signingO
     const version = ++recoveryVersion.current;
     inaccessible.current.add(id);
     setSharing(false);
+    setSettings(false);
     setChatMemory(previous => { const next = { ...previous }; delete next[id]; return next; });
     setBoards(previous => previous.filter(board => board.id !== id));
     queued.current = null;
@@ -123,6 +127,17 @@ export function KanbanBoard({ username, onSignOut, onSignOutEverywhere, signingO
   }
   function closeForm() { setMode(null); changeLock("form", false); }
   function reloadList() { if (pickerLocked) return; setLoading(true); setAttempt(value => value + 1); }
+  async function settingsChanged(removed: boolean) {
+    setSettings(false); changeLock('form', false);
+    if (!selected) return;
+    if (removed) { onAccessLost(selected.id); return; }
+    try {
+      const latest = await listBoards();
+      if (!mounted.current) return;
+      setBoards(latest); setRefresh(value => value + 1);
+      setAccessNotice('Ownership transferred. You are now a member.');
+    } catch { if (mounted.current) setListError('Could not refresh board roles. Reload the list.'); }
+  }
   async function submitName(event: FormEvent) {
     event.preventDefault();
     if (!name.trim() || name.trim().length > 100 || lockRef.current.management || lockRef.current.request || lockRef.current.draft) return;
@@ -178,12 +193,15 @@ export function KanbanBoard({ username, onSignOut, onSignOutEverywhere, signingO
           <button className="quiet-button" type="button" disabled={pickerLocked} onClick={event => openForm("create", event.currentTarget)}>New board</button>
           {selected?.role !== "member" && <button className="quiet-button" type="button" disabled={pickerLocked || !selected} onClick={event => openForm("rename", event.currentTarget)}>Rename board</button>}
           {selected && selected.role !== "member" && <button className="quiet-button" type="button" disabled={pickerLocked} onClick={() => { setSharing(true); changeLock("form", true); }}>Share board</button>}
+          {selected && <button className="quiet-button" type="button" disabled={pickerLocked} onClick={() => { setSettings(true); changeLock('form', true); }}>Board settings</button>}
           {selected && <span className="board-role">{selected.role === "member" ? "Shared with you" : "Owner"}</span>}
           <button className="quiet-button" type="button" disabled={pickerLocked} onClick={reloadList}>Reload list</button>
         </div>
         {accessNotice && <p role="alert" className="board-switch-notice">{accessNotice}</p>}
         {sharing && selected && <ShareDialog key={selected.id} boardId={selected.id} name={selected.name} onSessionExpired={onSessionExpired}
-          onClose={() => { setSharing(false); changeLock("form", false); }} onAccessLost={onAccessLost} />}
+          onClose={() => { setSharing(false); changeLock("form", false); setRefresh(value => value + 1); }} onAccessLost={onAccessLost} />}
+        {settings && selected && <BoardSettings key={selected.id} board={selected} onSessionExpired={onSessionExpired} onAccessLost={onAccessLost}
+          onClose={() => { setSettings(false); changeLock('form', false); }} onChanged={removed => void settingsChanged(removed)} />}
         {mode && <form className="board-name-form" aria-label={mode === "create" ? "Create board" : "Rename board"} onSubmit={submitName}>
           <label htmlFor="board-name">Board name</label>
           <input id="board-name" ref={nameInput} value={name} maxLength={100} required disabled={locks.management} onChange={event => setName(event.target.value)} onKeyDown={event => { if (event.key === "Escape" && !locks.management) { event.preventDefault(); closeForm(); } }} />
@@ -192,8 +210,8 @@ export function KanbanBoard({ username, onSignOut, onSignOutEverywhere, signingO
           {managementError && <p role="alert">{managementError}</p>}
         </form>}
         {waiting && <p role="status" className="board-switch-notice">Finish the current edit or wait for it to save. Your board will switch afterward.</p>}
-        {selected ? <BoardView key={`${selected.id}:${refresh}`} boardId={selected.id} name={selected.name}
-          locked={signingOut || !!mode || locks.management || sharing} onSessionExpired={onSessionExpired} onAccessLost={onAccessLost}
+        {selected ? <BoardView key={`${selected.id}:${refresh}`} boardId={selected.id} name={selected.name} userId={userId}
+          locked={signingOut || !!mode || locks.management || sharing || settings} onSessionExpired={onSessionExpired} onAccessLost={onAccessLost}
           onPendingChange={onPendingChange} onDraftChange={onDraftChange} onRevisionChange={onRevisionChange}
           chatMemory={chatMemory[selected.id]} onChatMemoryChange={memory => setChatMemory(previous => inaccessible.current.has(selected.id) ? previous : { ...previous, [selected.id]: memory })} />
           : <div className="session-retry"><p role="alert">{boards.length ? "This board is unavailable. Choose another board or reload the list." : "You have no boards. Create a board to get started."}</p></div>}

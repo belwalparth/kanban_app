@@ -16,7 +16,7 @@ from app.models import Board, User, MAX_CARD_TITLE, MAX_CARD_DETAILS, MAX_CARD_I
 SEED_PATH = Path(__file__).with_name("seed.json")
 Database = Path | str
 GOOGLE_ISSUER = "https://accounts.google.com"
-SCHEMA_VERSIONS = (1, 2, 3, 4, 5, 6, 7)
+SCHEMA_VERSIONS = (1, 2, 3, 4, 5, 6, 7, 8)
 REQUEST_DATABASES = ContextVar('request_databases', default=None)
 
 
@@ -144,7 +144,7 @@ def audit_input_limits(db) -> list[dict]:
     return violations
 
 
-def verify_schema_contract(db) -> None:
+def verify_schema_contract(db, *, events=True) -> None:
     for sql in (
         'SELECT id, username FROM users LIMIT 0',
         'SELECT id, user_id, name, board_json, revision FROM boards LIMIT 0',
@@ -160,6 +160,8 @@ def verify_schema_contract(db) -> None:
     db.execute('SELECT board_id,id,column_id,title,details,position,version,created_by,created_at,updated_at,deleted_at FROM cards LIMIT 0')
     db.execute('SELECT board_id,card_id,user_id,assigned_by,assigned_at FROM card_assignees LIMIT 0')
     db.execute('SELECT board_id,source_revision,active FROM normalized_boards LIMIT 0')
+    if events:
+        db.execute('SELECT id,board_id,seq,actor_id,source,group_id,operation,before_json,after_json,created_at FROM board_events LIMIT 0')
 
 
 def migrate(target: Database, *, expand_only=False) -> None:
@@ -189,8 +191,11 @@ def migrate(target: Database, *, expand_only=False) -> None:
             engine = "postgres" if is_postgres(target) else "sqlite"
             sql = Path(__file__).with_name("migrations").joinpath(f"{version:03}_{engine}.sql").read_text()
             execute_migration(db, target, sql)
+            if version == 8:
+                from app.events import clean_legacy_allocations
+                clean_legacy_allocations(db)
             db.execute("INSERT INTO schema_migrations (version) VALUES (?)", (version,))
-        verify_schema_contract(db)
+        verify_schema_contract(db, events=not expand_only)
         db.commit()
 
 
@@ -220,7 +225,7 @@ def initialize(path: Database, *, demo: bool = True) -> None:
             elif versioned:
                 versions = [row["version"] for row in db.execute("SELECT version FROM schema_migrations").fetchall()]
                 if versions and sorted(versions) == list(range(1, max(versions) + 1)) and max(versions) < max(SCHEMA_VERSIONS):
-                    suffix = {1: ".pre-oauth.db", 2: ".pre-multiple-boards.db", 3: ".pre-sharing.db", 4: '.pre-safety.db'}.get(max(versions), '.pre-normalization.db')
+                    suffix = {1: ".pre-oauth.db", 2: ".pre-multiple-boards.db", 3: ".pre-sharing.db", 4: '.pre-safety.db', 7: '.pre-allocation.db'}.get(max(versions), '.pre-normalization.db')
                     backup = Path(str(path) + suffix)
                     if backup.exists():
                         raise RuntimeError("Upgrade backup already exists; migrate explicitly with a new backup path")

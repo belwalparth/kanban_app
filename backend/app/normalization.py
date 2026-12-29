@@ -30,11 +30,22 @@ def read_normalized(db, board_id) -> BoardState:
     columns = [dict(r, cards=[]) for r in db.execute(
         'SELECT id,title,version FROM board_columns WHERE board_id = ? ORDER BY position', (board_id,))]
     by_id = {column['id']: column for column in columns}
+    assignees = {}
+    for assignment in db.execute('SELECT card_id,user_id FROM card_assignees WHERE board_id = ? ORDER BY user_id', (board_id,)):
+        assignees.setdefault(assignment['card_id'], []).append(assignment['user_id'])
     for card in db.execute('''SELECT id,column_id,title,details,version FROM cards
         WHERE board_id = ? AND deleted_at IS NULL ORDER BY column_id,position,id''', (board_id,)):
         value = dict(card)
+        value['assignee_ids'] = assignees.get(value['id'], [])
         by_id[value.pop('column_id')]['cards'].append(value)
-    return BoardState(revision=row['revision'], board=Board(columns=columns))
+    people = []
+    for person in db.execute('''SELECT u.id, g.display_name, CASE WHEN u.id = b.user_id THEN 'owner' ELSE 'member' END AS role
+        FROM boards b JOIN users u ON (u.id = b.user_id OR EXISTS
+        (SELECT 1 FROM board_memberships m WHERE m.board_id = b.id AND m.user_id = u.id))
+        LEFT JOIN google_identities g ON g.user_id = u.id WHERE b.id = ? ORDER BY u.id''', (board_id,)):
+        name = (person['display_name'] or '').strip()
+        people.append(dict(user_id=person['id'], name=name if name and '@' not in name else f"Member {person['id']}", role=person['role']))
+    return BoardState(revision=row['revision'], board=Board(columns=columns), people=people)
 
 
 def contents(board):

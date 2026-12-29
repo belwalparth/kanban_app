@@ -1,5 +1,13 @@
 # Database design
 
+## Phase 3 allocation contract
+
+Current source requires schema 8. Cards expose multiple `assignee_ids`; reads include a safe owner/member `people` list without emails. The owner-only sharing management list remains private. Assignment changes use the existing card-version operation transaction. Board-row locks serialize assignment with membership changes in PostgreSQL; SQLite uses its write transaction.
+
+Schema 8 adds `board_events(id,board_id,seq,actor_id,source,group_id,operation,before_json,after_json,created_at)` as the audit foundation. Member removal and leave remove all of that user's assignments, including deleted cards, increment affected card versions and the board sequence, and append grouped events atomically. Migration cleans/audits legacy assignments to former members without changing card text/order. Full history/undo arrives in Phase 4.
+
+The compatibility floor becomes 8 because older code can remove members without assignment cleanup/audit. Take a backup and pause old writers before migration; use a compatible forward fix or restore a verified backup with its matching image. Existing normalized card data and frozen JSON are retained. Owner transfer preserves the former owner as a member, revokes pending invitations and records an event. Explicit board deletion cascades its events and content. See [Phase 3 operations](HARDENING_PHASE3.md). The sections below describe the earlier release contracts.
+
 ## Phase 2 normalized contract
 
 Source requires schema 7. Migration 6 adds `board_columns(board_id,id,title,position,version)`, `cards(board_id,id,column_id,title,details,position,version,created_by,created_at,updated_at,deleted_at)`, the assignment relation needed for typed assign/unassign, and per-board backfill markers. Card PK is `(board_id,id)`; the column FK includes board_id. The live-card index covers `(board_id,column_id,position)` with `deleted_at IS NULL`. SQL enforces field limits and nonnegative positions/versions. The five fixed column IDs and their order remain.
@@ -10,7 +18,7 @@ Migration 7 verifies/backfills each board, activates normalized reads/writes, ra
 
 Phase 1 introduced schema 5; current Phase 2 source requires schema 7; hosted release remains at the last recorded schema 4 until approved migration/deployment. Migration 5 adds `schema_compatibility(id, minimum_app_schema)`, `user_sessions(token_hash, user_id, expires_at)` and `rate_limits(bucket, subject, window_end, hits)`, with session/user/expiry and rate-expiry indexes. Sessions reference users with cascade deletion. Rate subjects are hashed user IDs or peer IPs, never emails or tokens. Triggers bound individual JSON field lengths on insert/update. See [operations and compatibility](DATABASE_OPERATIONS.md).
 
-Boards still use whole-document JSON and revisions. Normalization, assignment, history and assistant operations are later phases awaiting approval. First sign-in still seeds sample cards; making all newly created boards empty belongs to Phase 2. Existing sharing contracts below remain active.
+The pre-normalization Phase 1 release used whole-document JSON and seeded sample cards. Current boards start empty and use normalized operations. Existing sharing contracts below remain active unless superseded by the Phase 3 contract above.
 
 ## Shared-board contract (Part 19)
 

@@ -23,16 +23,20 @@ def main():
     secret = "part20-disposable-session-secret-only"
     initialize(database)
     sessions = {}
-    for subject in ("owner", "first", "second"):
+    subjects = ['owner', 'first', 'second', *[f'allocation-{project}-{role}' for project in ('desktop', 'mobile') for role in ('owner', 'first', 'second')]]
+    for subject in subjects:
         user = provision_google_user(database, issuer=GOOGLE_ISSUER, subject=f"part20-{subject}",
-                                     email=f"{subject}@example.test", display_name=f"Test {subject}", email_verified=True)
+                                     email=f"{subject}@example.test", display_name=f"Test {subject.rsplit('-', 1)[-1]}", email_verified=True)
         payload = create_session(database, user.id)
         cookie = TimestampSigner(secret).sign(b64encode(json.dumps(payload).encode())).decode()
         sessions[subject] = {"id": user.id, "cookie": {"name": SESSION_COOKIE, "value": cookie,
             "domain": "localhost", "path": "/", "httpOnly": True, "secure": False, "sameSite": "Lax"}}
     Path("/tmp/part20-sessions.json").write_text(json.dumps(sessions))
     app = create_app(database_path=database, session_secret=secret, allow_demo_login=True)
-    uvicorn.run(app, host="0.0.0.0", port=8000)
+    port = int(os.environ.get('KANBAN_FIXTURE_PORT', '8000'))
+    if port not in (8000, 8003):
+        raise RuntimeError('Disposable sharing fixture uses port 8000 or 8003 only')
+    uvicorn.run(app, host="0.0.0.0", port=port)
 
 
 if __name__ == "__main__":

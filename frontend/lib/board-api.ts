@@ -1,7 +1,8 @@
 import type { Column } from "./board";
 import { deriveOperations, type Operation } from './operations';
 
-export type BoardState = { revision: number; board: { columns: Column[] } };
+export type BoardPerson = { user_id: number; name: string; role: 'owner' | 'member' };
+export type BoardState = { revision: number; board: { columns: Column[] }; people?: BoardPerson[] };
 export type BoardSummary = { id: number; name: string; revision: number; role?: "owner" | "member" };
 export class BoardApiError extends Error {
   constructor(public status: number, public retryAfter?: string | null, public current?: unknown) { super("Board request failed"); }

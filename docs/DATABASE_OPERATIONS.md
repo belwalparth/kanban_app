@@ -1,8 +1,10 @@
 # Database operations
 
-Phase 2 source requires migrations 1-7. See [normalization, backfill and fresh-start cutover](HARDENING_PHASE2.md) before release. The last recorded hosted release uses schema 4; no preview/production migration or deployment was performed for this phase. Historical release evidence remains in PART12 through PART21 validation documents.
+Phase 3 source requires migrations 1-8. See [allocation upgrade](HARDENING_PHASE3.md) and [normalization, backfill and fresh-start cutover](HARDENING_PHASE2.md) before release. The last recorded hosted release uses schema 4; no preview/production migration or deployment was performed for these phases. Historical release evidence remains in PART12 through PART21 validation documents.
 
 ## Connections and permissions
+
+Schema 8 adds `board_events`: runtime requires SELECT/INSERT and sequence usage; event deletion occurs through the approved whole-board cascade. Do not grant direct event UPDATE/DELETE privileges. Table-ownership migrations remain operator-only. The floor is 8 because prior membership writers do not maintain assignments/audit. A local schema-7 auto-upgrade takes a `.pre-allocation.db` backup; the operator command still requires a new explicit `--backup` for existing SQLite databases.
 
 Runtime uses Neon's pooled TLS `DATABASE_URL`. Operator commands use the schema-owner direct `DATABASE_MIGRATION_URL`, supplied privately in the environment. Never load either into frontend code or log its value. Runtime needs DML on users, boards, google_identities, oauth_login_states, board_memberships, board_invitations, user_sessions, rate_limits, board_columns, cards, card_assignees and normalized_boards; SELECT on schema_migrations/schema_compatibility; and sequence usage where applicable. The input-limit trigger executes the PostgreSQL validation function. Do not grant runtime schema ownership. Health now queries users; verify runtime SELECT permission.
 

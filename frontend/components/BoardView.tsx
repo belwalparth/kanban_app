@@ -11,9 +11,10 @@ import {
   moveCardBetweenColumns, renameColumnTitle, type Card,
 } from "@/lib/board";
 
-export function BoardView({ boardId, name, locked, onSessionExpired, onPendingChange, onDraftChange, onRevisionChange, onAccessLost, chatMemory, onChatMemoryChange }: {
+export function BoardView({ boardId, name, userId, locked, onSessionExpired, onPendingChange, onDraftChange, onRevisionChange, onAccessLost, chatMemory, onChatMemoryChange }: {
   boardId: number;
   name: string;
+  userId?: number;
   locked: boolean;
   onSessionExpired?: () => void;
   onPendingChange: (pending: boolean) => void;
@@ -28,6 +29,7 @@ export function BoardView({ boardId, name, locked, onSessionExpired, onPendingCh
   const [editor, setEditor] = useState<{ columnId: string; card?: Card; draftId?: string } | null>(null);
   const [announcement, setAnnouncement] = useState("");
   const [assistantOpen, setAssistantOpen] = useState(false);
+  const [assigneeFilter, setAssigneeFilter] = useState('all');
   const editorOpen = useRef(false);
   const dirtyColumns = useRef(new Set<string>());
   useLayoutEffect(() => () => {
@@ -48,6 +50,11 @@ export function BoardView({ boardId, name, locked, onSessionExpired, onPendingCh
     onDraftChange(editorOpen.current || dirtyColumns.current.size > 0);
   }
   const columns = state?.board.columns ?? [];
+  const people = state?.people ?? [];
+  function matchesAssignee(card: Card) {
+    const ids = card.assignee_ids ?? [];
+    return assigneeFilter === 'all' || (assigneeFilter === 'unassigned' ? ids.length === 0 : ids.includes(assigneeFilter === 'me' ? userId ?? -1 : Number(assigneeFilter)));
+  }
   const busy = saving || chatting || loading || blocked || locked;
   const totalCards = columns.reduce((sum, column) => sum + column.cards.length, 0);
   const completedCards = columns.find((column) => column.id === "done")?.cards.length ?? 0;
@@ -72,14 +79,14 @@ export function BoardView({ boardId, name, locked, onSessionExpired, onPendingCh
     endDrag();
   }
 
-  async function saveCard(title: string, details: string, targetColumnId: string) {
+  async function saveCard(title: string, details: string, targetColumnId: string, assigneeIds: number[]) {
     if (!editor) return;
     const { card } = editor;
     const currentColumn = card ? columns.find(column => column.cards.some(current => current.id === card.id)) : undefined;
     if (card && !currentColumn) return;
     const result = await save(card
-      ? moveCardBetweenColumns(editCardInColumn(columns, currentColumn!.id, card.id, { title, details }), currentColumn!.id, targetColumnId, card.id)
-      : addCardToColumn(columns, targetColumnId, title, details, editor.draftId));
+      ? moveCardBetweenColumns(editCardInColumn(columns, currentColumn!.id, card.id, { title, details, assignee_ids: assigneeIds }), currentColumn!.id, targetColumnId, card.id)
+      : addCardToColumn(columns, targetColumnId, title, details, editor.draftId, assigneeIds));
     if (result === "saved") setAnnouncement(`${title} ${card ? "updated" : "created"}.`);
     if (result === "saved") changeEditor(null);
   }
@@ -107,6 +114,14 @@ export function BoardView({ boardId, name, locked, onSessionExpired, onPendingCh
 
         <div className="board-toolbar">
           <div className="board-view"><span className="board-view-icon" aria-hidden="true"><i /><i /><i /></span>Board view<span className="total-count" aria-label={`${totalCards} cards on this board`}>{totalCards}</span></div>
+          <label className="assignee-filter">Assignee
+            <select aria-label="Filter by assignee" value={assigneeFilter} onChange={event => setAssigneeFilter(event.target.value)}>
+              <option value="all">All cards</option>
+              <option value="me">Assigned to me</option>
+              <option value="unassigned">Unassigned</option>
+              {people.map(person => <option key={person.user_id} value={person.user_id}>{person.name}</option>)}
+            </select>
+          </label>
           <button type="button" className="assistant-launcher" aria-haspopup="dialog" aria-expanded={assistantOpen} aria-controls="assistant-dialog" onClick={() => setAssistantOpen(true)} disabled={!!editor || locked}>
             <span aria-hidden="true">+</span>{chatting ? "Assistant working..." : "Board assistant"}
           </button>
@@ -123,23 +138,27 @@ export function BoardView({ boardId, name, locked, onSessionExpired, onPendingCh
                   <span className="column-dot" aria-hidden="true" />
                   <ColumnTitle key={column.id} columnId={column.id} title={column.title} disabled={busy} onEditingChange={onColumnDraftChange}
                     onRename={async (title) => await save(renameColumnTitle(columns, column.id, title)) === "saved"} />
-                  <span className="card-count" aria-label={`${column.cards.length} cards`}>{column.cards.length}</span>
+                  <span className="card-count" aria-label={`${column.cards.filter(matchesAssignee).length} cards`}>{column.cards.filter(matchesAssignee).length}</span>
                 </div>
                 <div className="column-rule" />
                 <div className="card-list">
-                  {column.cards.map((card) => (
+                  {column.cards.filter(matchesAssignee).map((card) => (
                     <article key={card.id} aria-label={card.title} className={`card${draggedCard?.cardId === card.id ? " card-dragging" : ""}`} draggable={!editor && !busy}
                       onDragStart={(event) => handleDragStart(event, card.id, column.id)} onDragEnd={endDrag}>
                       <div className="card-topline"><span className="card-label">TASK</span><span className="drag-handle" aria-hidden="true">⠿</span></div>
                       <h3>{card.title}</h3>
                       <p className="card-details">{card.details || "No details yet."}</p>
+                      {!!card.assignee_ids?.length && <div className="card-assignees">{card.assignee_ids.map(id => {
+                        const name = people.find(person => person.user_id === id)?.name ?? 'Former member';
+                        return <span className="assignee-initials" key={id} aria-label={`Assigned to ${name}`} title={name}>{name.split(/\s+/).map(part => Array.from(part)[0]).slice(0, 2).join('').toUpperCase()}</span>;
+                      })}</div>}
                       <div className="card-footer">
                         <button type="button" className="edit-button" disabled={busy} aria-label={`Edit ${card.title}`} onClick={() => changeEditor({ columnId: column.id, card })}>Edit card<span aria-hidden="true"> ↗</span></button>
                         <button type="button" className="delete-button" disabled={busy} aria-label={`Delete ${card.title}`} onClick={async () => { if (await save(deleteCardFromColumn(columns, column.id, card.id)) === "saved") setAnnouncement(`${card.title} deleted.`); }}>Delete</button>
                       </div>
                     </article>
                   ))}
-                  {column.cards.length === 0 && <div className="empty-state">A little breathing room.<span>Drop a card here to keep things moving.</span></div>}
+                  {!column.cards.some(matchesAssignee) && <div className="empty-state">{assigneeFilter === 'all' ? <>A little breathing room.<span>Drop a card here to keep things moving.</span></> : 'No matching cards.'}</div>}
                 </div>
                 <button type="button" className="add-card-button" disabled={busy} aria-label={`Add card to ${column.title}`} onClick={() => changeEditor({ columnId: column.id })}><span aria-hidden="true">+</span>Add card</button>
                 <span className="column-number" aria-hidden="true">0{index + 1}</span>
@@ -150,7 +169,7 @@ export function BoardView({ boardId, name, locked, onSessionExpired, onPendingCh
         <footer className="board-note"><span className="note-dot" aria-hidden="true" /><p role="status">{chatting ? "AI request in progress..." : saving ? "Saving changes..." : loading ? "Loading your board..." : error ? "Some changes were not saved." : "Your board is saved."}</p></footer>
       <ChatSidebar open={assistantOpen} onClose={() => setAssistantOpen(false)} pending={chatting} disabled={saving || loading || blocked || locked || !!editor} onSend={chat} initialMemory={chatMemory} onMemoryChange={onChatMemoryChange} />
       <p aria-live="polite" className="sr-only">{announcement}</p>
-      {editor && <CardEditor card={editor.card} columnId={editor.columnId} columns={columns} pending={saving || chatting || loading || locked}
+      {editor && <CardEditor card={editor.card} columnId={editor.columnId} columns={columns} people={people} pending={saving || chatting || loading || locked}
         saveDisabled={blocked || !!editor.card && !columns.some(column => column.cards.some(card => card.id === editor.card!.id))}
         error={editor.card && !columns.some(column => column.cards.some(card => card.id === editor.card!.id)) ? "This card was removed. Copy any text you need, then cancel this edit." : error}
         onReload={reload} onSave={saveCard} onClose={() => changeEditor(null)} />}

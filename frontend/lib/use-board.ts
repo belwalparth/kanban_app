@@ -73,7 +73,7 @@ export function useBoard(onSessionExpired: (() => void) | undefined, boardId: nu
     setSaving(true);
     setError("");
     try {
-      const saved = await saveBoard({ revision: state.revision, board: { columns } }, boardId, state.board);
+      const saved = await saveBoard({ ...state, board: { columns } }, boardId, state.board);
       if (!mounted.current) return "failed";
       setState(saved);
       onRevisionChange(boardId, saved.revision);

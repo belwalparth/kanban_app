@@ -3,6 +3,7 @@ export type Card = {
   title: string;
   details: string;
   version?: number;
+  assignee_ids?: number[];
 };
 
 export type Column = {
@@ -67,10 +68,10 @@ export const createCard = (title = "New card", details = "Add some details here.
   details,
 });
 
-export const addCardToColumn = (columns: Column[], columnId: string, title = "New card", details = "Add some details here.", id?: string) =>
+export const addCardToColumn = (columns: Column[], columnId: string, title = "New card", details = "Add some details here.", id?: string, assignee_ids?: number[]) =>
   columns.map((column) =>
     column.id === columnId
-      ? { ...column, cards: [...column.cards, createCard(title, details, id)] }
+      ? { ...column, cards: [...column.cards, { ...createCard(title, details, id), ...(assignee_ids ? { assignee_ids } : {}) }] }
       : column,
   );
 
@@ -88,7 +89,7 @@ export const editCardInColumn = (
   columns: Column[],
   columnId: string,
   cardId: string,
-  changes: Pick<Card, "title" | "details">,
+  changes: Pick<Card, "title" | "details" | "assignee_ids">,
 ) => columns.map((column) => column.id === columnId
   ? { ...column, cards: column.cards.map((card) => card.id === cardId ? { ...card, ...changes } : card) }
   : column);

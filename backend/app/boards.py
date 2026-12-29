@@ -98,6 +98,10 @@ def compact_column(db, board_id, column_id):
 def apply_in_transaction(db, path, board_id, user, batch):
     columns = {r['id']: dict(r) for r in db.execute('SELECT * FROM board_columns WHERE board_id = ?', (board_id,))}
     initial = {r['id']: dict(r) for r in db.execute('SELECT * FROM cards WHERE board_id = ?', (board_id,))}
+    for card in initial.values():
+        card['assignee_ids'] = []
+    for assignment in db.execute('SELECT card_id,user_id FROM card_assignees WHERE board_id = ? ORDER BY user_id', (board_id,)):
+        initial[assignment['card_id']]['assignee_ids'].append(assignment['user_id'])
     creates = {op.id: op for op in batch.operations if op.type == 'create_card'}
     # Check the entire batch against its initial snapshot before changing any row.
     for op in batch.operations:
@@ -187,6 +191,7 @@ def read_card(board_id: BoardId, card_id: Annotated[str, Path(min_length=1, max_
         card = card_record(db, board_id, card_id)
         if card is None:
             raise HTTPException(404, 'Card not found')
+        card['assignee_ids'] = [row['user_id'] for row in db.execute('SELECT user_id FROM card_assignees WHERE board_id = ? AND card_id = ? ORDER BY user_id', (board_id, card_id))]
         return card
 
 

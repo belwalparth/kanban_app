@@ -1,5 +1,7 @@
 # Vercel deployment
 
+Phase 3 requires schema 8 and a restricted runtime grant for board_events SELECT/INSERT plus sequence usage. Follow [Phase 3 release and rollback](HARDENING_PHASE3.md) after reviewing the earlier account-preserving fresh-start plan. No hosted reset/migration/deployment is authorized by Phase 3 implementation approval. Pause old writers before schema 8; pre-8 binaries cannot maintain departure cleanup/audit. The schema-7 instructions below are historical preparation.
+
 Phase 2 source is prepared for schema 7 and is not deployed. Explicit approval is required for every preview/production migration or deployment. `hardening-phase-*` branches are excluded from automatic Git deployments in backend/vercel.json. Do not merge or promote a phase branch as part of a GitHub push.
 
 CSP, nosniff, referrer and frame headers are set for all CDN routes and FastAPI responses. `npm run build` externalizes inline Next hydration scripts; keep its finalizer in Docker and Vercel builds. The static export uses script-src 'self', without unsafe-inline or unsafe-eval for scripts. Runtime request IDs/logging cover function requests; CDN-only static responses bypass Python and use platform request tracing. Verify CDN headers after an approved preview deployment.

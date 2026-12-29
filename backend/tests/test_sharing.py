@@ -58,6 +58,8 @@ def test_two_members_share_edits_without_exposing_other_boards(store, people):
     assert outsider.post("/api/invitations/inspect", json={"token": token}).status_code == 403
     assert first.post("/api/invitations/accept", json={"token": token}).status_code == 200
     join(owner, second, board_id, "second@example.test")
+    assert owner.get(url).json()['board'] == original['board']
+    original = owner.get(url).json()
     for member in (first, second):
         listed = member.get("/api/boards").json()
         assert next(b for b in listed if b["id"] == board_id)["role"] == "member"
@@ -204,7 +206,7 @@ def test_member_ai_edit_and_removal_during_provider_request(store, people, chang
     api = next(route.app for route in first.app.routes if route.path == "/api")
     api.dependency_overrides[get_ai_client] = lambda: AI()
     try:
-        response = first.post(f"/api/boards/{board_id}/chat", json={"revision": 0, "message": "Help"})
+        response = first.post(f"/api/boards/{board_id}/chat", json={"revision": read_board(users[1], store, board_id).revision, "message": "Help"})
         assert response.status_code == 200 and response.json()["updated"] == changes_board
     finally:
         api.dependency_overrides.clear()
@@ -217,7 +219,9 @@ def test_member_ai_edit_and_removal_during_provider_request(store, people, chang
     with pytest.raises(HTTPException) as error:
         asyncio.run(answer_chat(ChatRequest(revision=snapshot.revision, message="Help"), users[1], store, RemovedAI(), board_id))
     assert error.value.status_code == 404
-    assert read_board(users[0], store, board_id) == snapshot
+    current = read_board(users[0], store, board_id)
+    assert current.board == snapshot.board and current.revision == snapshot.revision + 1
+    assert users[1].id not in [person.user_id for person in current.people]
     with pytest.raises(HTTPException) as error:
         update_board(snapshot, users[1], store, board_id)
     assert error.value.status_code == 404
@@ -252,7 +256,9 @@ def test_removal_committed_while_manual_write_waits_blocks_commit(store, people,
         with pytest.raises(HTTPException) as error:
             pending.result(timeout=10)
         assert error.value.status_code == 404
-    assert read_board(users[0], store, board_id) == snapshot
+    current = read_board(users[0], store, board_id)
+    assert current.board == snapshot.board and current.revision == snapshot.revision
+    assert users[1].id not in [person.user_id for person in current.people]
 
 
 def test_authorized_members_compete_with_one_revision_winner(store, people):
@@ -281,6 +287,7 @@ def test_member_ai_cannot_overwrite_other_members_newer_save(store, people, chan
     join(owner, first, board_id, "first@example.test")
     join(owner, second, board_id, "second@example.test")
     proposed = read_board(users[1], store, board_id).board
+    revision = read_board(users[1], store, board_id).revision
     proposed.columns[0].title = "AI stale proposal"
     class AI:
         async def complete(self, *args, **kwargs):
@@ -289,10 +296,10 @@ def test_member_ai_cannot_overwrite_other_members_newer_save(store, people, chan
             update_board(state, users[2], store, board_id)
             return json.dumps({"reply": "Done", "board": proposed.model_dump() if changes_board else None})
     with pytest.raises(HTTPException) as error:
-        asyncio.run(answer_chat(ChatRequest(revision=0, message="Help"), users[1], store, AI(), board_id))
+        asyncio.run(answer_chat(ChatRequest(revision=revision, message="Help"), users[1], store, AI(), board_id))
     assert error.value.status_code == 409
     state = read_board(users[0], store, board_id)
-    assert state.revision == 1 and state.board.columns[0].title == "Other member winner"
+    assert state.revision == revision + 1 and state.board.columns[0].title == "Other member winner"
 
 
 @pytest.fixture

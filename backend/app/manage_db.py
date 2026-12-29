@@ -36,6 +36,8 @@ def import_demo(source: Path, backup: Path, target, subject: str, *, source_boar
         normalized = db.execute("SELECT name FROM sqlite_master WHERE name = 'normalized_boards'").fetchone()
         marker = db.execute('SELECT active FROM normalized_boards WHERE board_id = ?', (source_board_id,)).fetchone() if normalized else None
         board = read_normalized(db, source_board_id).board if marker and marker['active'] else decode_board(row[0])
+    if any(card.assignee_ids for column in board.columns for card in column.cards):
+        raise ValueError('Source assignments require deliberate member mapping before import; no destination data was changed')
     revision = row[1]
     if type(revision) is not int or not 0 <= revision <= 2**63 - 1:
         raise ValueError("Source revision is invalid")

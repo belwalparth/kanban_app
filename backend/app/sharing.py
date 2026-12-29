@@ -1,15 +1,17 @@
 """Owner-managed, email-bound invitations. Raw tokens exist only at creation."""
 import secrets
 import time
+import uuid
 from typing import Annotated
 
 from fastapi import APIRouter, HTTPException, Request, Response
-from pydantic import StringConstraints, field_validator
+from pydantic import StringConstraints, field_validator, Field
 
 from app.boards import BoardId, CurrentUser, DatabasePath, check_board_access
 from app.database import begin_write, begin_read, connection, hash_login_value, is_postgres
 from app.models import BoardSummary, StrictModel
 from app.safety import consume_rate
+from app.events import append_event, remove_allocations
 
 router = APIRouter(tags=["sharing"])
 INVITATION_LIFETIME = 7 * 24 * 60 * 60
@@ -98,9 +100,74 @@ def remove_member(board_id: BoardId, member_id: BoardId, user: CurrentUser, path
         check_board_access(db, path, board_id, user.id, owner=True)
         if member_id == user.id:
             raise HTTPException(status_code=400, detail="The owner cannot be removed")
-        db.execute("DELETE FROM board_memberships WHERE board_id = ? AND user_id = ?", (board_id, member_id))
+        end_membership(db, board_id, member_id, user.id, 'remove_member')
         db.commit()
     return Response(status_code=204)
+
+
+def end_membership(db, board_id, member_id, actor_id, operation):
+    if db.execute('SELECT 1 FROM board_memberships WHERE board_id = ? AND user_id = ?', (board_id, member_id)).fetchone() is None:
+        return
+    group_id = uuid.uuid4().hex
+    remove_allocations(db, board_id, member_id, actor_id, group_id)
+    db.execute('DELETE FROM board_memberships WHERE board_id = ? AND user_id = ?', (board_id, member_id))
+    append_event(db, board_id, actor_id, operation, {'user_id': member_id, 'member': True}, {'user_id': member_id, 'member': False}, group_id)
+    db.execute('UPDATE boards SET revision = revision + 1 WHERE id = ?', (board_id,))
+
+
+class BoardConfirmation(StrictModel):
+    revision: Annotated[int, Field(ge=0, le=2**63 - 1)]
+
+
+class OwnershipTransfer(BoardConfirmation):
+    user_id: Annotated[int, Field(gt=0, le=2**63 - 1)]
+
+
+def confirm_revision(db, board_id, revision):
+    current = db.execute('SELECT revision FROM boards WHERE id = ?', (board_id,)).fetchone()['revision']
+    if current != revision:
+        raise HTTPException(409, 'The board changed. Reload it and confirm again.')
+
+
+@router.post('/boards/{board_id}/leave', status_code=204)
+def leave_board(board_id: BoardId, user: CurrentUser, path: DatabasePath):
+    with connection(path) as db:
+        begin_write(db, path)
+        check_board_access(db, path, board_id, user.id)
+        if db.execute('SELECT user_id FROM boards WHERE id = ?', (board_id,)).fetchone()['user_id'] == user.id:
+            raise HTTPException(403, 'Transfer ownership before leaving this board')
+        end_membership(db, board_id, user.id, user.id, 'leave_board')
+        db.commit()
+    return Response(status_code=204)
+
+
+@router.delete('/boards/{board_id}', status_code=204)
+def delete_board(board_id: BoardId, data: BoardConfirmation, user: CurrentUser, path: DatabasePath):
+    with connection(path) as db:
+        begin_write(db, path)
+        check_board_access(db, path, board_id, user.id, owner=True)
+        confirm_revision(db, board_id, data.revision)
+        db.execute('DELETE FROM boards WHERE id = ?', (board_id,))
+        db.commit()
+    return Response(status_code=204)
+
+
+@router.post('/boards/{board_id}/transfer-ownership', response_model=BoardSummary)
+def transfer_ownership(board_id: BoardId, data: OwnershipTransfer, user: CurrentUser, path: DatabasePath):
+    with connection(path) as db:
+        begin_write(db, path)
+        check_board_access(db, path, board_id, user.id, owner=True)
+        confirm_revision(db, board_id, data.revision)
+        if db.execute('SELECT 1 FROM board_memberships WHERE board_id = ? AND user_id = ?', (board_id, data.user_id)).fetchone() is None:
+            raise HTTPException(422, 'Choose a current member as the new owner')
+        now = int(time.time())
+        db.execute('INSERT INTO board_memberships (board_id,user_id,joined_at) VALUES (?,?,?)', (board_id, user.id, now))
+        db.execute('DELETE FROM board_memberships WHERE board_id = ? AND user_id = ?', (board_id, data.user_id))
+        row = db.execute('UPDATE boards SET user_id = ?, revision = revision + 1 WHERE id = ? RETURNING id,name,revision', (data.user_id, board_id)).fetchone()
+        db.execute('UPDATE board_invitations SET revoked_at = ? WHERE board_id = ? AND accepted_at IS NULL AND revoked_at IS NULL', (now, board_id))
+        append_event(db, board_id, user.id, 'transfer_ownership', {'owner_id': user.id}, {'owner_id': data.user_id}, uuid.uuid4().hex)
+        db.commit()
+    return {**dict(row), 'role': 'member'}
 
 
 def validated_invitation(db, path, token, user, *, lock=True):
@@ -143,9 +210,13 @@ def accept_invitation(data: InvitationToken, user: CurrentUser, path: DatabasePa
         if board["user_id"] == user.id:
             raise HTTPException(status_code=409, detail="You already own this board")
         now = int(time.time())
+        new_membership = db.execute('SELECT 1 FROM board_memberships WHERE board_id = ? AND user_id = ?', (board['id'], user.id)).fetchone() is None
         db.execute("""INSERT INTO board_memberships (board_id, user_id, joined_at) VALUES (?, ?, ?)
             ON CONFLICT(board_id, user_id) DO NOTHING""", (board["id"], user.id, now))
         db.execute("UPDATE board_invitations SET accepted_by = ?, accepted_at = ? WHERE id = ? AND accepted_at IS NULL",
                    (user.id, now, invite["id"]))
+        if new_membership:
+            db.execute('UPDATE boards SET revision = revision + 1 WHERE id = ?', (board['id'],))
+        revision = db.execute('SELECT revision FROM boards WHERE id = ?', (board['id'],)).fetchone()['revision']
         db.commit()
-    return {"id": board["id"], "name": board["name"], "revision": board["revision"], "role": "member"}
+    return {"id": board["id"], "name": board["name"], "revision": revision, "role": "member"}

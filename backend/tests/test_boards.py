@@ -42,7 +42,7 @@ def test_read_seed_board(authenticated):
     assert len(state["board"]["columns"]) == 5
     assert sum(len(column["cards"]) for column in state["board"]["columns"]) == 6
     assert response.headers["cache-control"] == "no-store"
-    assert set(state) == {"revision", "board"}
+    assert set(state) == {"revision", "board", "people"}
 
 
 def test_all_card_operations_and_rename_round_trip(authenticated):
@@ -65,7 +65,7 @@ def test_all_card_operations_and_rename_round_trip(authenticated):
     state = updated.json()
     assert state["revision"] == 2
     assert state["board"]["columns"][3]["title"] == "Final review"
-    assert state["board"]["columns"][4]["cards"][-1] == {"id": "new-card", "title": "Finished task", "details": "First line\nSecond line", "version": 2}
+    assert state["board"]["columns"][4]["cards"][-1] == {"id": "new-card", "title": "Finished task", "details": "First line\nSecond line", "version": 2, "assignee_ids": []}
     state["board"]["columns"][4]["cards"].pop()
     deleted = apply_snapshot(authenticated, initial_url(authenticated), state)
     assert deleted.status_code == 200

@@ -2,6 +2,8 @@
 
 ## Sharing boards
 
+Phase 3 local/source behavior (schema 8): assign several current members in the card editor, filter by assignee and see initials on cards. Members can leave through Board settings; removal/leave clears assignments and access. Owners can transfer to a current member (remaining a member themselves) or delete after confirmation. Transfer revokes pending invitations. Non-owners see safe names in board data, never the email-bearing sharing list. Hosted deployment is still pending separate authorization; see [Phase 3 verification](HARDENING_PHASE3.md).
+
 The owner selects **Share board**, enters the recipient's Google email, and chooses **Create invitation**. Copy the link while it is visible and share it manually; it is not emailed automatically and cannot be retrieved later. Pending links expire after seven days and can be revoked in the same dialog. List members there, choose **Remove member**, then **Confirm removal** to end access. Members can edit cards/columns and use the assistant; the owner alone renames the board and manages sharing.
 
 Recipients open the link, sign in with the invited Google account, then explicitly choose **Accept invitation**. **Use another Google account** keeps the invitation while signing out so they can retry with the right account. Existing accounts may need a fresh sign-in to verify their email after schema 4. An unavailable/expired/revoked/consumed link needs a replacement from the owner. Accepted boards appear as **(Shared)** in the selector; no board copy is created. Closing the invitation without joining returns to the user's own boards.

@@ -1,5 +1,19 @@
 # Shared-board API
 
+## Phase 3 additions (schema 8)
+
+GET board and successful operation responses include card `assignee_ids` and `people: [{user_id,name,role}]` for the owner and current members. Names never fall back to emails; email-like or missing display names use a generic member label. The existing `/members` and invitation management lists remain owner-only because they contain emails.
+
+Any current member can submit assign/unassign operations with the initial card version. A target must currently own/belong to the same board when assigning. Removal/leave removes the user's live and deleted-card assignments, bumps affected versions and appends grouped cleanup/membership audit events in one transaction. New membership and departure also advance the board sequence. Repeated owner removal is idempotent.
+
+| Endpoint | Result |
+| --- | --- |
+| `POST /api/boards/{id}/leave` | Member only; 204, clears assignments/access. Owner must transfer first. |
+| `DELETE /api/boards/{id}` with `{revision}` | Owner only, fresh confirmation; 204 cascades board content/shares/history. |
+| `POST /api/boards/{id}/transfer-ownership` with `{user_id,revision}` | Owner only; target is a current member; old owner becomes member; pending invites revoked; returns old owner's new member metadata. |
+
+Every action retains Origin/session checks. Outsiders get 404; members attempting owner actions get 403; stale delete/transfer confirmations return 409 before any mutation. Assignment with a removed target returns 422. Full history/undo UI follows in Phase 4.
+
 Phase 2 changes: use GET `/api/boards/{id}` and POST `/api/boards/{id}/operations` for board data. Whole-board PUT and the duplicate `/api/board` and `/api/chat` aliases are removed; assistant requests remain `/api/boards/{id}/chat`. Owners/members share the operation engine and per-entity version checks. Member/invitation listing and inspection use read-only data transactions without board-row write locks; abuse counters remain a separate short transaction. Each request reuses one connection and closes transactions before provider waits.
 
 The invitation/owner permissions and routes documented below remain; the historical whole-document route entry is superseded. Source requires schema 7 and hosted release approval is pending.

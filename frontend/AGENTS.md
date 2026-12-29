@@ -65,7 +65,7 @@ Run from `frontend/`:
 - `npm run lint`: ESLint CLI; Next.js no longer runs lint as part of its build.
 - `npm run test:e2e`: Playwright tests; requires a running app and installed Chromium/Chrome.
 
-Current validation and manual checks are in `docs/PART21_VALIDATION.md` and `docs/GOOGLE_SIGN_IN.md`; prior parts document earlier milestones. The hardening source requires schema 7 and its matching backend; its deployment is pending explicit approval. The last recorded production release uses schema 4; real Google collaboration acceptance remains pending.
+Current validation and manual checks are in `docs/HARDENING_PHASE3.md` and `docs/GOOGLE_SIGN_IN.md`; prior parts document earlier milestones. The hardening source requires schema 8 and its matching backend; its deployment is pending explicit approval. The last recorded production release uses schema 4; real Google collaboration acceptance remains pending.
 
 ## Change conventions
 
@@ -102,3 +102,13 @@ Routine tests make no provider calls. Serve `backend/tests/e2e_server.py` for a 
 First sign-in and additional boards both start empty. Test fixtures explicitly seed sample cards where required. `frontend/test/apply-operations.ts` supports mocked browser writes; real persistence and backend concurrency tests use the operation API. Exact-position operations and same-column ordering exist in the API/client adapter; the full drag-and-drop redesign remains Phase 6.
 
 Assistant requests use only the selected board's chat route. Until Phase 5 the model still returns a complete board; the backend adapts it into the same operation transaction and retains its board-revision guard. Assignment operations have a minimal server/storage foundation for the Phase 2 contract; assignment UI/member lifecycle are Phase 3. No history/undo UI is implemented yet.
+
+## Phase 3 allocation and board lifecycle
+
+Board responses add `people` with only internal user ID, safe display name and role, plus card `assignee_ids`. Never use the owner's email-bearing management list as an assignee picker. Pass the authenticated internal user ID to BoardView for Assigned to me. Missing/email-like names use a generic member label.
+
+Assignment selections save in the same typed batch as card creation/text/movement, using initial versions. Keep the draft ID and selection after failure. Filters affect rendering only; always derive writes from complete canonical columns. Do not save a filtered board. Card initials have accessible names. Closing sharing refreshes canonical assignments.
+
+BoardSettings uses a native dialog and explicit confirmation for leave/delete/transfer. Delete and transfer send the loaded revision; a conflict requires a fresh settings load and another confirmation. Transfer targets current members, keeps the old owner as a member and revokes pending invites. Role/access changes clear obsolete board/chat state. Read-only member names come with the board; sharing emails/invitations remain owner-only.
+
+The disposable sharing browser fixture now runs in CI with synthetic sessions; never reuse real cookies or print its session file. Phase 3 records departure audit events; the history panel and undo/redo are Phase 4. Stop for approval after Phase 3 verification/commit.

@@ -17,6 +17,9 @@ export const listMembers = (id: number) => request<Member[]>(`boards/${id}/membe
 export const createInvitation = (id: number, email: string) => request<Invitation & { link: string }>(`boards/${id}/invitations`, "POST", { email });
 export const revokeInvitation = (id: number, inviteId: number) => request<void>(`boards/${id}/invitations/${inviteId}`, "DELETE");
 export const removeMember = (id: number, userId: number) => request<void>(`boards/${id}/members/${userId}`, "DELETE");
+export const leaveBoard = (id: number) => request<void>(`boards/${id}/leave`, 'POST');
+export const deleteBoard = (id: number, revision: number) => request<void>(`boards/${id}`, 'DELETE', { revision });
+export const transferOwnership = (id: number, userId: number, revision: number) => request<BoardSummary>(`boards/${id}/transfer-ownership`, 'POST', { user_id: userId, revision });
 export const inspectInvitation = (token: string) => request<InvitationPreview>("invitations/inspect", "POST", { token });
 export const acceptInvitation = (token: string) => request<BoardSummary>("invitations/accept", "POST", { token });
 

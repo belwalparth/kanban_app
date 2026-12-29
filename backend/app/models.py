@@ -27,6 +27,7 @@ class Card(StrictModel):
     title: Title
     details: Annotated[str, StringConstraints(max_length=MAX_CARD_DETAILS)]
     version: Annotated[int, Field(ge=0)] = 0
+    assignee_ids: list[Annotated[int, Field(gt=0)]] = Field(default_factory=list)
 
 
 class Column(StrictModel):
@@ -51,9 +52,16 @@ class Board(StrictModel):
         return self
 
 
+class BoardPerson(StrictModel):
+    user_id: int
+    name: str
+    role: Literal['owner', 'member']
+
+
 class BoardState(StrictModel):
     revision: Annotated[int, Field(ge=0)]
     board: Board
+    people: list[BoardPerson] = Field(default_factory=list)
 
 
 class BoardName(StrictModel):
