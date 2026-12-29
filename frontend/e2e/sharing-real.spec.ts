@@ -21,7 +21,7 @@ async function accept(member: Page, link: string, name: string) {
   await expect(member.getByRole("button", { name: "Accept invitation" })).toBeVisible();
   await expect(member.getByRole("region", { name: "Kanban columns" })).toHaveCount(0);
   await member.getByRole("button", { name: "Accept invitation" }).click();
-  await expect(member.getByRole("heading", { name: name + ".", exact: true })).toBeVisible();
+  await expect(member.getByRole("heading", { name, exact: true })).toBeVisible();
   await expect(member.getByText("Shared with you", { exact: true })).toBeVisible();
 }
 async function setup(owner: Page, context: BrowserContext, name: string, project: string) {
@@ -59,9 +59,11 @@ test("owner invites two people; saved cards/columns are shared, chat stays priva
     await member.getByRole("button", { name: "Create card", exact: true }).click();
     await member.getByRole("textbox", { name: "Rename Review", exact: true }).fill("Team review");
     await member.getByRole("textbox", { name: "Rename Review", exact: true }).press("Enter");
+    await expect(member.getByText('Your board is saved.', { exact: true })).toBeVisible();
     await expect(member.getByRole("textbox", { name: "Rename Team review" })).toBeVisible();
     await page.evaluate(() => window.dispatchEvent(new Event("focus")));
     await expect(page.getByRole("article", { name: "A shared task" })).toBeVisible();
+    await expect(other.getByText('Your board is saved.', { exact: true })).toBeVisible();
     await other.reload();
     await expect(other.getByRole("region", { name: "Team review column" })).toBeVisible();
     await expect(other.getByRole("article", { name: "A shared task" })).toBeVisible();
@@ -79,6 +81,7 @@ test("owner invites two people; saved cards/columns are shared, chat stays priva
     await member.getByLabel("Message the assistant").fill("Create a task");
     await member.getByRole("button", { name: "Send message" }).click();
     await expect(member.getByRole("log")).toContainText("Private assistant reply");
+    await expect(other.getByText('Your board is saved.', { exact: true })).toBeVisible();
     await other.reload();
     await expect(other.getByRole("article", { name: "Shared assistant task" })).toBeVisible();
     await other.getByRole("button", { name: "Board assistant", exact: true }).click();
@@ -121,6 +124,7 @@ test("a member keeps conflicted drafts and loses board/chat access during a pend
     await expect(member.getByRole("dialog").getByRole("alert")).toContainText("edit was not saved");
     await expect(member.getByLabel("Title", { exact: true })).toHaveValue("Keep this draft");
     await member.getByRole("button", { name: "Cancel", exact: true }).click();
+    await member.getByRole('button', { name: 'Discard changes' }).click();
     await expect(member.getByRole("article", { name: "Owner's winning card" })).toBeVisible();
     let release!: () => void;
     let started!: () => void;
@@ -140,7 +144,7 @@ test("a member keeps conflicted drafts and loses board/chat access during a pend
     release();
     await expect(member.getByRole("alert").filter({ hasText: "Your access to this board has ended" })).toBeVisible();
     await expect(member.getByRole("dialog")).toHaveCount(0);
-    await expect(member.getByRole("heading", { name: "My board.", exact: true })).toBeVisible();
+    await expect(member.getByRole("heading", { name: "My board", exact: true })).toBeVisible();
     expect((await member.request.get(`/api/boards/${boardId}`)).status()).toBe(404);
     await accept(member, await invite(page, "first@example.test"), name);
     await member.getByRole("button", { name: "Board assistant", exact: true }).click();

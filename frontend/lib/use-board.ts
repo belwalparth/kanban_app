@@ -1,12 +1,14 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
-import { BoardApiError, rateLimitMessage, loadBoard, saveBoard, applyOperations, type BoardState } from "./board-api";
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { BoardApiError, rateLimitMessage, loadBoard, loadSequence, saveBoard, applyOperations, type BoardState } from './board-api';
 import { getUndoState, changeHistory, type UndoState } from './history-api';
-import type { Operation } from './operations';
-import type { Column } from "./board";
-import { sendChat, type ChatMessage, type ChatResult } from "./chat-api";
+import { deriveOperations, type Operation } from './operations';
+import { optimisticColumns } from './optimistic';
+import type { Column } from './board';
+import { sendChat, type ChatMessage, type ChatResult } from './chat-api';
 
+type Outcome = 'saved' | 'failed' | 'conflict';
 export function useBoard(onSessionExpired: (() => void) | undefined, boardId: number,
   onPendingChange: (pending: boolean) => void, onRevisionChange: (id: number, revision: number) => void,
   onAccessLost: (id: number) => void, canRefresh: () => boolean) {
@@ -15,189 +17,143 @@ export function useBoard(onSessionExpired: (() => void) | undefined, boardId: nu
   const [saving, setSaving] = useState(false);
   const [chatting, setChatting] = useState(false);
   const [blocked, setBlocked] = useState(false);
-  const [error, setError] = useState("");
+  const [error, setError] = useState('');
   const [attempt, setAttempt] = useState(0);
-  const inFlight = useRef(false);
+  const canonical = useRef<BoardState | null>(null);
+  const pending = useRef(new Map<symbol, { operations: Operation[]; keys: string[] }>());
+  const exclusive = useRef(false);
   const chatAwaiting = useRef(false);
   const mounted = useRef(false);
-  const version = useRef(0);
   const lastChangeGroup = useRef<string | null>(null);
   const [undoState, setUndoState] = useState<(UndoState & { revision: number; error?: string }) | null>(null);
   const [historyAttempt, setHistoryAttempt] = useState(0);
   const revision = state?.revision;
+  const publish = useCallback(() => {
+    const base = canonical.current;
+    if (!mounted.current || !base) return;
+    let columns = base.board.columns;
+    for (const layer of pending.current.values()) columns = optimisticColumns(columns, layer.operations);
+    setState({ ...base, board: { columns } });
+    setSaving(pending.current.size > 0 || exclusive.current);
+    onPendingChange(pending.current.size > 0 || exclusive.current || chatAwaiting.current);
+  }, [onPendingChange]);
+  const adopt = useCallback((next: BoardState) => {
+    if (!mounted.current || next.revision < (canonical.current?.revision ?? -1)) return;
+    canonical.current = next; onRevisionChange(boardId, next.revision); publish();
+  }, [boardId, onRevisionChange, publish]);
+  const authFailure = useCallback((failure: unknown) => {
+    if (failure instanceof BoardApiError && failure.status === 401) onSessionExpired?.();
+    if (failure instanceof BoardApiError && failure.status === 404) onAccessLost(boardId);
+  }, [boardId, onAccessLost, onSessionExpired]);
+  useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
+  useEffect(() => {
+    let active = true;
+    loadBoard(boardId).then(board => { if (active) { adopt(board); setBlocked(false); setError(''); } })
+      .catch(failure => { if (active) { authFailure(failure); setError("Couldn't load your board. Please try again."); } })
+      .finally(() => { if (active) setLoading(false); });
+    return () => { active = false; };
+  }, [attempt, boardId, adopt, authFailure]);
   useEffect(() => {
     if (revision === undefined) return;
     let active = true;
-    getUndoState(boardId).then(status => { if (active) setUndoState({ ...status, revision }); }).catch(failure => {
-      if (!active) return;
-      if (failure instanceof BoardApiError && failure.status === 401) onSessionExpired?.();
-      if (failure instanceof BoardApiError && failure.status === 404) onAccessLost(boardId);
-      setUndoState({ undo: null, redo: null, revision, error: 'Undo status is unavailable. Reload history to try again.' });
-    });
+    getUndoState(boardId).then(status => { if (active) setUndoState({ ...status, revision }); })
+      .catch(failure => { if (active) { authFailure(failure); setUndoState({ undo: null, redo: null, revision, error: 'Undo status is unavailable. Reload history to try again.' }); } });
     return () => { active = false; };
-  }, [revision, boardId, historyAttempt, onSessionExpired, onAccessLost]);
-
+  }, [revision, boardId, historyAttempt, authFailure]);
   useEffect(() => {
-    let active = true;
-    let latestFocus = 0;
-    async function focus() {
-      const focusId = ++latestFocus;
-      const startedAt = version.current;
+    let active = true, running = false, delay = 5000;
+    let timer: ReturnType<typeof setTimeout>;
+    async function refresh(full = false) {
+      if (!active || running || document.visibilityState === 'hidden' || !canRefresh()) return;
+      running = true;
       try {
-        const latest = await loadBoard(boardId);
-        if (!active || focusId !== latestFocus || startedAt !== version.current || inFlight.current || !canRefresh()) return;
-        setState(previous => latest.revision >= (previous?.revision ?? -1) ? latest : previous);
-        onRevisionChange(boardId, latest.revision);
-      } catch (failure) {
-        if (!active || focusId !== latestFocus) return;
-        if (failure instanceof BoardApiError && failure.status === 401) onSessionExpired?.();
-        if (failure instanceof BoardApiError && failure.status === 404) onAccessLost(boardId);
-      }
+        if (full || (await loadSequence(boardId)).revision > (canonical.current?.revision ?? -1)) {
+          const next = await loadBoard(boardId); if (active) adopt(next);
+        }
+        delay = 5000;
+      } catch (failure) { if (active) authFailure(failure); delay = Math.min(delay * 2, 60000); }
+      finally { running = false; }
     }
-    window.addEventListener("focus", focus);
-    return () => { active = false; window.removeEventListener("focus", focus); };
-  }, [boardId, canRefresh, onAccessLost, onRevisionChange, onSessionExpired]);
-
-  useEffect(() => {
-    mounted.current = true;
-    return () => { mounted.current = false; };
-  }, []);
-  useEffect(() => {
-    let active = true;
-    loadBoard(boardId).then((board) => {
-      if (active) { setState(board); onRevisionChange(boardId, board.revision); setBlocked(false); setError(""); }
-    }).catch((failure) => {
-      if (!active) return;
-      if (failure instanceof BoardApiError && failure.status === 401) onSessionExpired?.();
-      if (failure instanceof BoardApiError && failure.status === 404) onAccessLost(boardId);
-      setError(failure instanceof BoardApiError && failure.status === 401
-        ? "Your session expired. Please sign in again." : failure instanceof BoardApiError && failure.status === 404
-          ? "This board is unavailable. Choose another board or reload the list." : "Couldn't load your board. Please try again.");
-    }).finally(() => { if (active) setLoading(false); });
-    return () => { active = false; };
-  }, [attempt, boardId, onSessionExpired, onRevisionChange, onAccessLost]);
-
-  function reload() {
-    if (inFlight.current) return;
-    version.current += 1;
-    setLoading(true);
-    setAttempt((value) => value + 1);
-  }
-  async function write(action: () => Promise<BoardState>): Promise<"saved" | "failed" | "conflict"> {
-    if (!state || inFlight.current || loading || blocked) return "failed";
-    inFlight.current = true;
-    version.current += 1;
-    onPendingChange(true);
-    setSaving(true);
-    setError("");
+    function schedule() { timer = setTimeout(async () => { await refresh(); if (active) schedule(); }, delay); }
+    const focus = () => { void refresh(true); };
+    const visibility = () => { if (document.visibilityState !== 'hidden') void refresh(); };
+    schedule(); window.addEventListener('focus', focus); document.addEventListener('visibilitychange', visibility);
+    return () => { active = false; clearTimeout(timer); window.removeEventListener('focus', focus); document.removeEventListener('visibilitychange', visibility); };
+  }, [boardId, canRefresh, adopt, authFailure]);
+  function reload() { if (pending.current.size || exclusive.current || chatAwaiting.current) return; setLoading(true); setAttempt(value => value + 1); }
+  const isPending = (id: string, column = false) => [...pending.current.values()].some(layer => layer.keys.includes(`${column ? 'column' : 'card'}:${id}`));
+  async function write(action: () => Promise<BoardState>, operations: Operation[] = [], global = false): Promise<Outcome> {
+    const keys = operations.map(op => `${op.type === 'rename_column' ? 'column' : 'card'}:${op.id}`);
+    if (!canonical.current || loading || blocked || exclusive.current || keys.some(key => [...pending.current.values()].some(layer => layer.keys.includes(key))) || global && (pending.current.size > 0 || chatAwaiting.current)) return 'failed';
+    const token = Symbol(); pending.current.set(token, { operations, keys }); exclusive.current = global;
+    setError(''); publish();
     try {
       const saved = await action();
-      if (!mounted.current) return "failed";
-      setState(saved);
-      lastChangeGroup.current = saved.change_group_id ?? null;
-      onRevisionChange(boardId, saved.revision);
-      return "saved";
+      if (!mounted.current) return 'failed';
+      pending.current.delete(token); lastChangeGroup.current = saved.change_group_id ?? null; adopt(saved);
+      return 'saved';
     } catch (failure) {
-      if (!mounted.current) return "failed";
-      if (failure instanceof BoardApiError && failure.status === 401) {
-        onSessionExpired?.();
-        setError("Your session expired. Please sign in again.");
-      } else if (failure instanceof BoardApiError && failure.status === 404) {
-        onAccessLost(boardId);
-      } else if (failure instanceof BoardApiError && failure.status === 409) {
+      if (!mounted.current) return 'failed';
+      pending.current.delete(token); publish(); authFailure(failure);
+      if (failure instanceof BoardApiError && failure.status === 409) {
         setBlocked(true);
         try {
-          const latest = await loadBoard(boardId);
-          if (!mounted.current) return "failed";
-          setState(latest);
-          onRevisionChange(boardId, latest.revision);
-          setBlocked(false);
-          setError(failure.reason ? `${failure.reason} The latest board is loaded; your edit was not saved.` : "This board changed elsewhere. The latest version is loaded; your edit was not saved.");
-        } catch (reloadFailure) {
-          if (!mounted.current) return "failed";
-          if (reloadFailure instanceof BoardApiError && reloadFailure.status === 401) onSessionExpired?.();
-          if (reloadFailure instanceof BoardApiError && reloadFailure.status === 404) onAccessLost(boardId);
-          setError("This board changed elsewhere. Couldn't load the latest version. Reload the board before editing.");
-        }
-        return "conflict";
-      } else if (failure instanceof BoardApiError && [413, 422].includes(failure.status)) {
-        setError("The board couldn't be accepted. Check your changes and shorten large card text before saving again.");
-      } else setError("Couldn't save your changes. Please try again.");
-      return "failed";
-    } finally {
-      inFlight.current = false;
-      if (mounted.current) { setSaving(false); onPendingChange(false); }
-    }
+          const latest = await loadBoard(boardId); if (!mounted.current) return 'failed';
+          adopt(latest); setBlocked(false);
+          setError(failure.reason ? `${failure.reason} The latest board is loaded; your edit was not saved.` : 'This board changed elsewhere. The latest version is loaded; your edit was not saved.');
+        } catch (reloadFailure) { if (mounted.current) { authFailure(reloadFailure); setError("This board changed elsewhere. Couldn't load the latest version. Reload the board before editing."); } }
+        return 'conflict';
+      }
+      setError(failure instanceof BoardApiError && failure.status === 429 ? rateLimitMessage(failure)
+        : failure instanceof BoardApiError && [413, 422].includes(failure.status) ? "The board couldn't be accepted. Check your changes and shorten large card text before saving again."
+        : "Couldn't save your changes. Please try again.");
+      return 'failed';
+    } finally { pending.current.delete(token); if (global) exclusive.current = false; publish(); }
   }
-  function save(columns: Column[]) {
-    const current = state;
-    return current ? write(() => saveBoard({ ...current, board: { columns } }, boardId, current.board)) : Promise.resolve('failed' as const);
+  function save(columns: Column[], before = state?.board.columns) {
+    const current = canonical.current;
+    if (!current || !before) return Promise.resolve('failed' as const);
+    const operations = deriveOperations(before, columns);
+    return operations.length ? write(() => saveBoard({ ...current, board: { columns } }, boardId, { columns: before }), operations) : Promise.resolve('saved' as const);
   }
-  const operate = (operations: Operation[]) => write(() => applyOperations(boardId, operations));
-  const undo = (groupId: string) => write(() => changeHistory(boardId, 'undo', groupId));
-  const redo = (groupId: string) => write(() => changeHistory(boardId, 'redo', groupId));
+  const operate = (operations: Operation[]) => write(() => applyOperations(boardId, operations), operations);
+  const undo = (groupId: string) => write(() => changeHistory(boardId, 'undo', groupId), [], true);
+  const redo = (groupId: string) => write(() => changeHistory(boardId, 'redo', groupId), [], true);
   function finishChat() {
     if (!chatAwaiting.current) return;
     chatAwaiting.current = false;
-    inFlight.current = false;
-    if (mounted.current) { setChatting(false); onPendingChange(false); }
+    if (mounted.current) { setChatting(false); publish(); }
   }
   async function chat(message: string, history: ChatMessage[]): Promise<ChatResult> {
-    if (!state || inFlight.current || loading || blocked) return { error: "Wait for the board to be ready before sending." };
-    inFlight.current = true;
-    chatAwaiting.current = true;
-    version.current += 1;
-    onPendingChange(true);
-    setChatting(true);
-    setError("");
+    const current = canonical.current;
+    if (!current || pending.current.size || exclusive.current || chatAwaiting.current || loading || blocked) return { error: 'Wait for the board to be ready before sending.' };
+    chatAwaiting.current = true; onPendingChange(true); setChatting(true); setError('');
     try {
-      const response = await sendChat(state.revision, message, history, boardId);
-      if (!mounted.current) return { error: "Your session has ended." };
-      setState(response.state);
-      lastChangeGroup.current = response.state.change_group_id ?? null;
-      onRevisionChange(boardId, response.state.revision);
+      const response = await sendChat(current.revision, message, history, boardId);
+      if (!mounted.current) return { error: 'Your session has ended.' };
+      adopt(response.state); lastChangeGroup.current = response.state.change_group_id ?? null;
       return { response };
     } catch (failure) {
-      if (!mounted.current) return { error: "Your session has ended." };
+      if (!mounted.current) return { error: 'Your session has ended.' };
+      authFailure(failure);
       const status = failure instanceof BoardApiError ? failure.status : 0;
-      if (status === 401) {
-        onSessionExpired?.();
-        return { error: "Your session expired. Please sign in again." };
-      }
-      if (status === 404) { onAccessLost(boardId); return { error: "Your access to this board has ended." }; }
+      if (status === 401) return { error: 'Your session expired. Please sign in again.' };
+      if (status === 404) return { error: 'Your access to this board has ended.' };
       if (status === 409) {
         setBlocked(true);
-        try {
-          const latest = await loadBoard(boardId);
-          if (!mounted.current) return { error: "Your session has ended." };
-          setState(latest);
-          onRevisionChange(boardId, latest.revision);
-          setBlocked(false);
-          return { error: "This board changed elsewhere. The latest version is loaded. Review it before sending again." };
-        } catch (reloadFailure) {
-          if (!mounted.current) return { error: "Your session has ended." };
-          if (reloadFailure instanceof BoardApiError && reloadFailure.status === 401) onSessionExpired?.();
-          if (reloadFailure instanceof BoardApiError && reloadFailure.status === 404) onAccessLost(boardId);
-          setError("Couldn't load the latest board. Reload the board before editing or sending again.");
-          return { error: "This board changed elsewhere. Reload the board before sending again." };
-        }
+        try { const latest = await loadBoard(boardId); if (!mounted.current) return { error: 'Your session has ended.' }; adopt(latest); setBlocked(false); return { error: 'This board changed elsewhere. The latest version is loaded. Review it before sending again.' }; }
+        catch (reloadFailure) { if (mounted.current) { authFailure(reloadFailure); setError("Couldn't load the latest board. Reload the board before editing or sending again."); } return { error: 'This board changed elsewhere. Reload the board before sending again.' }; }
       }
       if (status === 429 && failure instanceof BoardApiError) return { error: rateLimitMessage(failure) };
-      if (![413, 422, 502, 503, 504].includes(status)) {
-        setBlocked(true);
-        setError("Couldn't confirm the AI result. Reload the board and review it before sending again.");
-      }
-      return { error: status === 502 ? "The AI returned an unusable response. You can try again."
-        : status === 503 ? "AI is unavailable or busy. Please try again later."
-        : status === 504 ? "The AI took too long to respond. You can try again."
-        : status === 413 ? "This request is too large. Shorten your message and try again."
+      if (![413, 422, 502, 503, 504].includes(status)) { setBlocked(true); setError("Couldn't confirm the AI result. Reload the board and review it before sending again."); }
+      return { error: status === 502 ? 'The AI returned an unusable response. You can try again.'
+        : status === 503 ? 'AI is unavailable or busy. Please try again later.'
+        : status === 504 ? 'The AI took too long to respond. You can try again.'
+        : status === 413 ? 'This request is too large. Shorten your message and try again.'
         : status === 422 ? "The message couldn't be accepted. Edit it and try again."
         : "Couldn't confirm the result. Reload the board and review it before sending again." };
-    } finally {
-      // Mounted callers release after persisting the reply/draft in their UI memory.
-      if (!mounted.current) { inFlight.current = false; chatAwaiting.current = false; }
     }
   }
-  return { state, loading, saving, chatting, blocked, error, save, reload, chat, finishChat, operate, undo, redo, lastChangeGroup,
+  return { state, loading, saving, chatting, blocked, error, save, reload, chat, finishChat, operate, undo, redo, lastChangeGroup, isPending, getCanonical: () => canonical.current,
     undoState: undoState?.revision === revision ? undoState : null, reloadHistory: () => setHistoryAttempt(value => value + 1) };
 }

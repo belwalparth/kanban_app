@@ -1,5 +1,7 @@
 # Database operations
 
+Phase 6 retains schema/floor 9 and all current data. Its lightweight sequence endpoint only reads boards through existing permissions. This phase requires no migration or reset. See [UI release verification](HARDENING_PHASE6.md); hosted release requirements below remain pending explicit authorization.
+
 Phase 4 source requires migrations 1-9. See [history upgrade](HARDENING_PHASE4.md), [allocation upgrade](HARDENING_PHASE3.md) and [normalization, backfill and fresh-start cutover](HARDENING_PHASE2.md) before release. The last recorded hosted release uses schema 4; no preview/production migration or deployment was performed for these phases. Historical release evidence remains in PART12 through PART21 validation documents.
 
 ## Connections and permissions

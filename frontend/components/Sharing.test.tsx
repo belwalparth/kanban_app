@@ -9,7 +9,7 @@ import { getAuthConfig, getSession, signIn, signOut } from "@/lib/auth";
 import { sendChat } from "@/lib/chat-api";
 import { boardNames, getStoredBoard, resetBoardServer } from "@/test/board-server";
 
-vi.mock("@/lib/board-api", async original => ({ ...await original<typeof import("@/lib/board-api")>(), listBoards: vi.fn(), createBoard: vi.fn(), renameBoard: vi.fn(), loadBoard: vi.fn(), saveBoard: vi.fn() }));
+vi.mock("@/lib/board-api", async original => ({ ...await original<typeof import("@/lib/board-api")>(), listBoards: vi.fn(), createBoard: vi.fn(), renameBoard: vi.fn(), loadSequence: vi.fn(), loadBoard: vi.fn(), saveBoard: vi.fn(), applyOperations: vi.fn() }));
 vi.mock("@/lib/sharing-api", async original => ({ ...await original<typeof import("@/lib/sharing-api")>(), acceptInvitation: vi.fn(), inspectInvitation: vi.fn(), createInvitation: vi.fn(), listInvitations: vi.fn(), listMembers: vi.fn(), removeMember: vi.fn(), revokeInvitation: vi.fn() }));
 vi.mock("@/lib/auth", () => ({ getAuthConfig: vi.fn(), getSession: vi.fn(), signIn: vi.fn(), signOut: vi.fn() }));
 vi.mock("@/lib/chat-api", () => ({ sendChat: vi.fn() }));
@@ -79,7 +79,7 @@ it("validates an invitation before showing its name and waits for explicit accep
   await act(async () => inspected({ board_id: 1, name: "Project board", status: "pending" }));
   expect(acceptInvitation).not.toHaveBeenCalled();
   await userEvent.click(screen.getByRole("button", { name: "Accept invitation" }));
-  await screen.findByRole("heading", { name: "Project board." });
+  await screen.findByRole("heading", { name: "Project board" });
   expect(acceptInvitation).toHaveBeenCalledWith(token);
   expect(window.location.search).toBe("?board=1");
   expect(sessionStorage.getItem("kanban.pendingInvitation")).toBeNull();
@@ -110,13 +110,13 @@ it.each([404, 422])("explains unavailable invitations without disclosing board c
   expect(await screen.findByRole("alert")).toHaveTextContent("expired, been revoked, or already been used");
   expect(screen.queryByRole("button", { name: "Accept invitation" })).not.toBeInTheDocument();
   await userEvent.click(screen.getByRole("button", { name: "Go to my boards" }));
-  await screen.findByRole("heading", { name: "Project board." });
+  await screen.findByRole("heading", { name: "Project board" });
   expect(sessionStorage.getItem("kanban.pendingInvitation")).toBeNull();
 });
 
 it("shows member permissions and refreshes saved changes on focus", async () => {
   vi.mocked(listBoards).mockResolvedValue([{ id: 1, name: "Project board", revision: 0, role: "member" }]);
-  render(<KanbanBoard />); await screen.findByRole("heading", { name: "Project board." });
+  render(<KanbanBoard />); await screen.findByRole("heading", { name: "Project board" });
   expect(screen.getByText("Shared with you")).toBeInTheDocument();
   expect(screen.queryByRole("button", { name: "Share board" })).not.toBeInTheDocument();
   expect(screen.queryByRole("button", { name: "Rename board" })).not.toBeInTheDocument();
@@ -131,7 +131,7 @@ it("opens the user's own initial board even when an older joined board is listed
     { id: 1, name: "Earlier shared board", revision: 0, role: "member" }, { ...own, role: "owner" },
   ]);
   render(<KanbanBoard />);
-  await screen.findByRole("heading", { name: "My initial board." });
+  await screen.findByRole("heading", { name: "My initial board" });
   expect(window.location.search).toBe("?board=2");
 });
 
@@ -144,7 +144,8 @@ it("preserves an open draft on focus and after conflict, with explicit retry", a
   fireEvent.focus(window);
   await waitFor(() => expect(loadBoard).toHaveBeenCalledTimes(2));
   expect(screen.getByLabelText("Title", { exact: true })).toHaveValue("Keep my draft");
-  expect(screen.queryByRole("region", { name: "Other member column column" })).not.toBeInTheDocument();
+  expect(screen.getByRole("region", { name: "Other member column column" })).toBeInTheDocument();
+  vi.mocked(saveBoard).mockRejectedValueOnce(new BoardApiError(409));
   await user.click(screen.getByRole("button", { name: "Create card" }));
   expect(await screen.findByRole("alert")).toHaveTextContent("edit was not saved");
   expect(screen.getByLabelText("Title", { exact: true })).toHaveValue("Keep my draft");
@@ -157,7 +158,7 @@ it("clears inaccessible board/chat state on focus even during an unsaved edit", 
   const user = userEvent.setup(); render(<KanbanBoard />);
   await user.click(await screen.findByRole("button", { name: "Board assistant" }));
   await user.type(screen.getByLabelText("Message the assistant"), "Private memory");
-  fireEvent(screen.getByRole("dialog"), new Event("cancel", { bubbles: true, cancelable: true }));
+  fireEvent.keyDown(screen.getByRole("complementary", { name: "Board assistant" }), { key: "Escape" });
   await user.click(screen.getByRole("button", { name: "Add card to Backlog" }));
   vi.mocked(loadBoard).mockRejectedValueOnce(new BoardApiError(404));
   boardNames.delete(1);
@@ -166,7 +167,7 @@ it("clears inaccessible board/chat state on focus even during an unsaved edit", 
   expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   boardNames.set(1, "Project board");
   await user.click(screen.getByRole("button", { name: "Reload list" }));
-  await screen.findByRole("heading", { name: "Project board." });
+  await screen.findByRole("heading", { name: "Project board" });
   await user.click(screen.getByRole("button", { name: "Board assistant" }));
   expect(screen.getByLabelText("Message the assistant")).toHaveValue("");
   expect(sendChat).not.toHaveBeenCalled();

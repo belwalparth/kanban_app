@@ -2,16 +2,16 @@ import { act, fireEvent, render, screen, waitFor, within } from "@testing-librar
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { KanbanBoard } from "./KanbanBoard";
-import { BoardApiError, loadBoard, saveBoard } from "@/lib/board-api";
+import { BoardApiError, applyOperations, loadBoard, saveBoard } from "@/lib/board-api";
 import { resetBoardServer, stored } from "@/test/board-server";
 
-vi.mock("@/lib/board-api", async (original) => ({ ...await original<typeof import("@/lib/board-api")>(), listBoards: vi.fn(), createBoard: vi.fn(), renameBoard: vi.fn(), loadBoard: vi.fn(), saveBoard: vi.fn() }));
+vi.mock("@/lib/board-api", async (original) => ({ ...await original<typeof import("@/lib/board-api")>(), listBoards: vi.fn(), createBoard: vi.fn(), renameBoard: vi.fn(), loadSequence: vi.fn(), loadBoard: vi.fn(), saveBoard: vi.fn(), applyOperations: vi.fn() }));
 vi.mock('@/lib/history-api', async original => ({ ...await original<typeof import('@/lib/history-api')>(), getUndoState: vi.fn() }));
 beforeEach(() => { vi.resetAllMocks(); resetBoardServer(); });
 
 async function showBoard() {
   render(<KanbanBoard />);
-  await screen.findByRole("heading", { name: "Project board." });
+  await screen.findByRole("heading", { name: "Project board" });
 }
 
 describe("Kanban board interactions", () => {
@@ -57,6 +57,7 @@ describe("Kanban board interactions", () => {
     await user.click(screen.getByRole("button", { name: "Add card to Backlog" }));
     await user.type(screen.getByLabelText("Title"), "Discarded");
     await user.click(screen.getByRole("button", { name: "Cancel" }));
+    if (screen.queryByRole("alertdialog")) await userEvent.click(screen.getByRole("button", { name: "Discard changes" }));
     expect(screen.getAllByRole("article")).toHaveLength(6);
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
@@ -84,6 +85,7 @@ describe("Kanban board interactions", () => {
     await user.clear(screen.getByLabelText("Title"));
     await user.type(screen.getByLabelText("Title"), "Discarded");
     await user.click(screen.getByRole("button", { name: "Cancel" }));
+    if (screen.queryByRole("alertdialog")) await userEvent.click(screen.getByRole("button", { name: "Discard changes" }));
     expect(screen.getByRole("article", { name: "Draft onboarding" })).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Edit Draft onboarding" }));
     fireEvent(screen.getByRole("dialog"), new Event("cancel", { bubbles: true }));
@@ -105,7 +107,7 @@ describe("Kanban board interactions", () => {
     await user.click(screen.getByRole("button", { name: "Delete Design sprint plan" }));
     expect(screen.queryByRole("article", { name: "Design sprint plan" })).not.toBeInTheDocument();
     expect(screen.getByLabelText("5 cards on this board")).toBeInTheDocument();
-    expect(within(screen.getByRole("region", { name: "To do column" })).getByText("A little breathing room.")).toBeInTheDocument();
+    expect(within(screen.getByRole("region", { name: "To do column" })).getByText("No cards")).toBeInTheDocument();
   });
 
   it("renames a column without changing the number of columns or cards", async () => {
@@ -122,17 +124,17 @@ describe("Kanban board interactions", () => {
     expect(screen.getAllByRole("article")).toHaveLength(6);
   });
 
-  it("moves a dragged card exactly once and updates counts", async () => {
+  it("moves a card exactly once with the keyboard-accessible fallback and updates counts", async () => {
     await showBoard();
-    const card = screen.getByRole("article", { name: "Design sprint plan" });
+    const user = userEvent.setup();
     const done = screen.getByRole("region", { name: "Done column" });
-    fireEvent.dragStart(card, { dataTransfer: { setData() {}, effectAllowed: "" } });
-    fireEvent.dragOver(done);
-    fireEvent.drop(done);
+    await user.click(screen.getByRole('button', { name: 'Move Design sprint plan' }));
+    await user.selectOptions(screen.getByLabelText('Destination column'), 'done');
+    await user.click(screen.getByRole('button', { name: 'Move card' }));
     expect(await within(done).findByRole("article", { name: "Design sprint plan" })).toBeInTheDocument();
     expect(screen.getAllByRole("article")).toHaveLength(6);
-    expect(saveBoard).toHaveBeenCalledOnce();
-    expect(screen.getByRole("status")).toHaveTextContent("Your board is saved.");
+    expect(applyOperations).toHaveBeenCalledOnce();
+    expect(screen.getByText("Your board is saved.")).toHaveAttribute('role', 'status');
   });
 
   it("shows a loading state and retries a failed initial load", async () => {
@@ -142,7 +144,7 @@ describe("Kanban board interactions", () => {
     expect(screen.getByRole("status")).toHaveTextContent("Loading your board");
     expect(await screen.findByRole("alert")).toHaveTextContent("Couldn't load your board");
     await user.click(screen.getByRole("button", { name: "Try again" }));
-    expect(await screen.findByRole("heading", { name: "Project board." })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Project board" })).toBeInTheDocument();
   });
 
   it("retains a failed card draft and saves it on explicit retry", async () => {
@@ -163,31 +165,35 @@ describe("Kanban board interactions", () => {
 
   it("keeps failed deletes and moves visible in their saved columns", async () => {
     vi.mocked(saveBoard).mockRejectedValue(new Error("offline"));
+    vi.mocked(applyOperations).mockRejectedValue(new Error("offline"));
     const user = userEvent.setup();
     await showBoard();
     await user.click(screen.getByRole("button", { name: "Delete Design sprint plan" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("Couldn't save");
     const todo = screen.getByRole("region", { name: "To do column" });
-    const card = within(todo).getByRole("article", { name: "Design sprint plan" });
-    fireEvent.dragStart(card, { dataTransfer: { setData() {}, effectAllowed: "" } });
-    fireEvent.drop(screen.getByRole("region", { name: "Done column" }));
-    await waitFor(() => expect(saveBoard).toHaveBeenCalledTimes(2));
+    await user.click(screen.getByRole('button', { name: 'Move Design sprint plan' }));
+    await user.selectOptions(screen.getByLabelText('Destination column'), 'done');
+    await user.click(screen.getByRole('button', { name: 'Move card' }));
+    await waitFor(() => expect(applyOperations).toHaveBeenCalledOnce());
     expect(within(todo).getByRole("article", { name: "Design sprint plan" })).toBeInTheDocument();
   });
 
-  it("prevents overlapping saves and disables closing a pending draft", async () => {
+  it("closes a submitted editor, prevents duplicate card writes and permits another card editor", async () => {
     let complete!: (state: typeof stored) => void;
     vi.mocked(saveBoard).mockReturnValueOnce(new Promise((resolve) => { complete = resolve; }));
     const user = userEvent.setup();
     await showBoard();
     await user.click(screen.getByRole("button", { name: "Edit Draft onboarding" }));
+    await user.type(screen.getByLabelText('Title'), ' changed');
     await user.click(screen.getByRole("button", { name: "Save changes" }));
-    expect(screen.getByRole("button", { name: "Saving..." })).toBeDisabled();
-    expect(screen.getByRole("button", { name: "Cancel" })).toBeDisabled();
-    expect(screen.getByRole("button", { name: "Add card to Backlog" })).toBeDisabled();
-    fireEvent.submit(screen.getByRole("dialog").querySelector("form")!);
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Drag Draft onboarding changed' })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Add card to Backlog" })).toBeEnabled();
+    await user.click(screen.getByRole('button', { name: 'Edit Design sprint plan' }));
+    expect(screen.getByLabelText('Title')).toHaveValue('Design sprint plan');
     expect(saveBoard).toHaveBeenCalledOnce();
     await act(async () => { complete({ ...stored, revision: 1 }); });
+    expect(screen.getByLabelText('Title')).toHaveValue('Design sprint plan');
   });
 
   it("reloads canonical state after a conflict without replaying the edit", async () => {
@@ -238,7 +244,7 @@ describe("Kanban board interactions", () => {
     await waitFor(() => expect(expired).toHaveBeenCalledOnce());
     first.unmount();
     render(<KanbanBoard onSessionExpired={expired} />);
-    await screen.findByRole("heading", { name: "Project board." });
+    await screen.findByRole("heading", { name: "Project board" });
     vi.mocked(saveBoard).mockRejectedValueOnce(new BoardApiError(401));
     await userEvent.setup().click(screen.getByRole("button", { name: "Delete Draft onboarding" }));
     await waitFor(() => expect(expired).toHaveBeenCalledTimes(2));

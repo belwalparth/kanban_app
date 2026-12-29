@@ -196,6 +196,17 @@ def apply_operations(board_id: BoardId, batch: OperationBatch, user: CurrentUser
     return result
 
 
+@router.get('/boards/{board_id}/sequence')
+def board_sequence(board_id: BoardId, user: CurrentUser, path: DatabasePath):
+    with connection(path) as db:
+        begin_read(db, path)
+        row = db.execute('SELECT revision FROM boards WHERE id = ? AND ' + ACCESS_SQL,
+                         (board_id, user.id, user.id)).fetchone()
+        if row is None:
+            raise HTTPException(404, 'Board not found')
+        return dict(row)
+
+
 @router.get('/boards/{board_id}/cards/{card_id:path}')
 def read_card(board_id: BoardId, card_id: Annotated[str, Path(min_length=1, max_length=128)], user: CurrentUser, path: DatabasePath):
     with connection(path) as db:

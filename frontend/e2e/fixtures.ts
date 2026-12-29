@@ -9,6 +9,11 @@ export const test = base.extend<{ boardMock: void; boardStore: { state: BoardSta
     await provide({ state: { revision: 0, board: { columns: structuredClone(DEFAULT_COLUMNS) } }, name: "Project board", additional: new Map() });
   },
   boardMock: [async ({ page, boardStore }, use) => {
+    await page.route('**/api/boards/*/sequence', route => {
+      const id = Number(new URL(route.request().url()).pathname.split('/').at(-2));
+      const state = id === 1 ? boardStore.state : boardStore.additional.get(id)?.state;
+      return route.fulfill({ status: state ? 200 : 404, json: state ? { revision: state.revision } : { detail: 'Board not found' } });
+    });
     await page.route('**/api/boards/*/undo-state', route => route.fulfill({ json: { undo: null, redo: null } }));
     await page.route("**/api/boards", async route => {
       if (route.request().method() === "POST") {

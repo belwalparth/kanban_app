@@ -7,7 +7,7 @@ import { resetBoardServer } from "@/test/board-server";
 import { BoardApiError, saveBoard } from "@/lib/board-api";
 
 vi.mock("@/lib/auth", () => ({ getAuthConfig: vi.fn(), getSession: vi.fn(), signIn: vi.fn(), signOut: vi.fn() }));
-vi.mock("@/lib/board-api", async (original) => ({ ...await original<typeof import("@/lib/board-api")>(), listBoards: vi.fn(), createBoard: vi.fn(), renameBoard: vi.fn(), loadBoard: vi.fn(), saveBoard: vi.fn() }));
+vi.mock("@/lib/board-api", async (original) => ({ ...await original<typeof import("@/lib/board-api")>(), listBoards: vi.fn(), createBoard: vi.fn(), renameBoard: vi.fn(), loadSequence: vi.fn(), loadBoard: vi.fn(), saveBoard: vi.fn(), applyOperations: vi.fn() }));
 
 vi.mock('@/lib/history-api', async original => ({ ...await original<typeof import('@/lib/history-api')>(), getUndoState: vi.fn() }));
 beforeEach(() => {
@@ -24,7 +24,7 @@ it("signs out everywhere and removes private workspace state", async () => {
   render(<AuthGate />);
   await userEvent.click(await screen.findByRole("button", { name: "Sign out everywhere" }));
   expect(signOut).toHaveBeenCalledWith(true);
-  expect(await screen.findByRole("heading", { name: "Welcome back" })).toBeInTheDocument();
+  expect(await screen.findByRole("heading", { name: "Sign in to Kanban" })).toBeInTheDocument();
   expect(screen.queryByRole("article")).not.toBeInTheDocument();
 });
 
@@ -48,18 +48,18 @@ describe("Authentication gate", () => {
   it("restores a server-confirmed session without a login form", async () => {
     vi.mocked(getSession).mockResolvedValue({ username: "user" });
     render(<AuthGate />);
-    expect(await screen.findByRole("heading", { name: "Project board." })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Project board" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Sign out" })).toBeInTheDocument();
     expect(screen.queryByLabelText("Password")).not.toBeInTheDocument();
   });
 
   it("submits credentials to the server before displaying the board", async () => {
     render(<AuthGate />);
-    expect(await screen.findByRole("heading", { name: "Welcome back" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Sign in to Kanban" })).toBeInTheDocument();
     expect(screen.queryByRole("article")).not.toBeInTheDocument();
     await enterCredentials();
     expect(signIn).toHaveBeenCalledWith("user", "password");
-    expect(await screen.findByRole("heading", { name: "Project board." })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Project board" })).toBeInTheDocument();
   });
 
   it("shows invalid-credential errors and clears the password", async () => {
@@ -93,7 +93,7 @@ describe("Authentication gate", () => {
     await screen.findByRole("region", { name: "Private draft column" });
     await user.click(screen.getByRole("button", { name: "Sign out" }));
     expect(signOut).toHaveBeenCalledOnce();
-    expect(await screen.findByRole("heading", { name: "Welcome back" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Sign in to Kanban" })).toBeInTheDocument();
     expect(screen.queryByRole("article")).not.toBeInTheDocument();
     await enterCredentials();
     expect(await screen.findByRole("textbox", { name: "Rename Private draft" })).toHaveValue("Private draft");
@@ -104,7 +104,7 @@ describe("Authentication gate", () => {
     vi.mocked(signOut).mockRejectedValue(new Error("Network unavailable"));
     const user = userEvent.setup();
     render(<AuthGate />);
-    await screen.findByRole("heading", { name: "Project board." });
+    await screen.findByRole("heading", { name: "Project board" });
     await user.click(await screen.findByRole("button", { name: "Sign out" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("Couldn't sign out.");
     expect(screen.getAllByRole("article")).toHaveLength(6);
@@ -117,15 +117,15 @@ describe("Authentication gate", () => {
     render(<AuthGate />);
     expect(await screen.findByRole("alert")).toHaveTextContent("Couldn't check your session.");
     await user.click(screen.getByRole("button", { name: "Try again" }));
-    expect(await screen.findByRole("heading", { name: "Welcome back" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Sign in to Kanban" })).toBeInTheDocument();
   });
 
   it("clears the board when a focus check discovers the session is gone", async () => {
     vi.mocked(getSession).mockResolvedValueOnce({ username: "user" }).mockResolvedValueOnce(null);
     render(<AuthGate />);
-    await screen.findByRole("heading", { name: "Project board." });
+    await screen.findByRole("heading", { name: "Project board" });
     fireEvent.focus(window);
-    expect(await screen.findByRole("heading", { name: "Welcome back" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Sign in to Kanban" })).toBeInTheDocument();
     expect(screen.queryByRole("article")).not.toBeInTheDocument();
   });
 
@@ -145,12 +145,12 @@ describe("Authentication gate", () => {
     vi.mocked(getSession).mockResolvedValueOnce({ username: "user" }).mockReturnValueOnce(new Promise((resolve) => { finishCheck = resolve; }));
     const user = userEvent.setup();
     render(<AuthGate />);
-    await screen.findByRole("heading", { name: "Project board." });
+    await screen.findByRole("heading", { name: "Project board" });
     fireEvent.focus(window);
     await user.click(screen.getByRole("button", { name: "Sign out" }));
-    await screen.findByRole("heading", { name: "Welcome back" });
+    await screen.findByRole("heading", { name: "Sign in to Kanban" });
     await act(async () => { finishCheck({ username: "user" }); });
-    expect(screen.getByRole("heading", { name: "Welcome back" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Sign in to Kanban" })).toBeInTheDocument();
     expect(screen.queryByRole("article")).not.toBeInTheDocument();
   });
 
@@ -159,7 +159,7 @@ describe("Authentication gate", () => {
     vi.mocked(saveBoard).mockRejectedValueOnce(new BoardApiError(401));
     render(<AuthGate />);
     await userEvent.setup().click(await screen.findByRole("button", { name: "Delete Draft onboarding" }));
-    expect(await screen.findByRole("heading", { name: "Welcome back" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Sign in to Kanban" })).toBeInTheDocument();
     expect(screen.queryByRole("article")).not.toBeInTheDocument();
   });
 });

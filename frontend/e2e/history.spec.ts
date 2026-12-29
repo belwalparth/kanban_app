@@ -49,6 +49,7 @@ test('real history, grouped undo/redo, native text undo, delete notification and
     const card = state.board.columns[1].cards[0];
     const bulk = Array.from({ length: 25 }, (_, index) => ({ type: 'update_card', id: card.id, title: `Iteration ${index}`, expected_version: card.version ?? 0 }));
     expect((await page.request.post(url + '/operations', { data: { operations: bulk } })).ok()).toBe(true);
+    await expect(page.getByText('Your board is saved.', { exact: true })).toBeVisible();
     await page.reload();
     await page.getByRole('button', { name: 'Board history', exact: true }).click();
     const dialog = page.getByRole('dialog', { name: 'Board history' });

@@ -18,6 +18,7 @@ test('another member cannot be overwritten by undo and removal clears an open hi
     await member.getByRole('button', { name: 'Edit Original task', exact: true }).click();
     await member.getByLabel('Title', { exact: true }).fill('Member edit');
     await member.getByRole('button', { name: 'Save changes' }).click();
+    await expect(member.getByText('Your board is saved.', { exact: true })).toBeVisible();
     expect((await page.request.post(url + '/operations', { data: { operations: [{ type: 'update_card', id: 'shared-history', title: 'Owner edit', expected_version: 1 }] } })).ok()).toBe(true);
     await member.getByRole('button', { name: 'Board history', exact: true }).click();
     const history = member.getByRole('dialog', { name: 'Board history' });

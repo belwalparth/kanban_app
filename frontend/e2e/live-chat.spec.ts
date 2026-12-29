@@ -15,6 +15,7 @@ test("live AI answers and creates, edits, and moves cards through the sidebar", 
   const seed = DEFAULT_COLUMNS.flatMap(column => column.cards.map(card => ({ type: 'create_card', id: card.id,
     column_id: column.id, title: card.title, details: card.details })));
   expect((await page.request.post(`/api/boards/${boardId}/operations`, { data: { operations: seed } })).ok()).toBe(true);
+  await expect(page.getByText('Your board is saved.', { exact: true })).toBeVisible();
   await page.reload();
   await page.getByRole("button", { name: "Board assistant", exact: true }).click();
   const input = page.getByLabel("Message the assistant");
@@ -39,6 +40,7 @@ test("live AI answers and creates, edits, and moves cards through the sidebar", 
   expect(await (await page.request.get(`/api/boards/${boardId}`)).json()).toEqual(expected);
   await page.getByRole("button", { name: "Close assistant" }).click();
   await expect(page.getByRole("article", { name: "Live release checklist", exact: true })).toBeVisible();
+  await expect(page.getByText('Your board is saved.', { exact: true })).toBeVisible();
   await page.reload();
   await expect(page.getByRole("article", { name: "Live onboarding updated", exact: true })).toBeVisible();
   await page.getByRole("button", { name: "Board assistant", exact: true }).click();

@@ -1,5 +1,7 @@
 # Production recovery
 
+Phase 6 source retains schema 9 and the same data/history contract; its UI/sequence endpoint needs no new migration. Keep the prior image and a private local backup during runtime replacement. Production is unchanged; the pending hosted reset/migration/deployment plan still needs separate explicit approval. See [Phase 6 report](HARDENING_PHASE6.md).
+
 Current Phase 4 source requires schema 9 and its history contract. Production is unchanged at the last recorded schema 4. Use a schema-9-compatible forward fix after activation, or a separately approved stop/restore with a matching image; JSON snapshots alone do not contain current normalized edits or history. See [Phase 4 operations](HARDENING_PHASE4.md).
 
 Current Phase 3 source requires schema 8; production is still the last recorded schema-4 release. [Phase 3](HARDENING_PHASE3.md) extends the earlier release plan with allocation cleanup/audit. Schema-7 rollback is incompatible after this activation; preserve an exact private backup and matching image, and prefer a compatible forward fix. No hosted changes have been performed.

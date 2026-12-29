@@ -8,11 +8,13 @@ test.beforeEach(async ({ page }) => {
 test("static board hydrates with no failed assets or runtime errors", async ({ page, request }) => {
   // Finish the initial load before navigation; otherwise reload cancels its board request.
   await expect(page.getByRole("article")).toHaveCount(6);
+  await page.waitForLoadState('networkidle');
   const failures: string[] = [];
   page.on("pageerror", (error) => failures.push(error.message));
   page.on("requestfailed", (request) => failures.push(request.url()));
+  await expect(page.getByText('Your board is saved.', { exact: true })).toBeVisible();
   await page.reload();
-  await expect(page.getByRole("heading", { name: "Project board." })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Project board" })).toBeVisible();
   await expect(page.getByRole("article")).toHaveCount(6);
   await expect(page.getByRole("region", { name: / column$/ })).toHaveCount(5);
   expect(await (await request.get("/api/health")).json()).toEqual({ status: "ok" });
@@ -46,6 +48,7 @@ test("cancel and Escape discard edits and restore keyboard focus", async ({ page
   await expect(page.getByLabel("Title", { exact: true })).toBeFocused();
   await page.getByLabel("Title", { exact: true }).fill("Discard this edit");
   await page.getByRole("button", { name: "Cancel", exact: true }).click();
+  await page.getByRole("button", { name: "Discard changes", exact: true }).click();
   await expect(page.getByRole("dialog")).toHaveCount(0);
   await expect(edit).toBeFocused();
   await edit.press("Enter");
@@ -61,21 +64,28 @@ test("column rename commits once and survives refresh", async ({ page }) => {
   await review.press("Enter");
   await expect(page.getByRole("region", { name: "Final review column" })).toHaveCount(1);
   await expect(page.getByRole("region", { name: / column$/ })).toHaveCount(5);
+  await expect(page.getByText('Your board is saved.', { exact: true })).toBeVisible();
   await page.reload();
   await expect(page.getByRole("textbox", { name: "Rename Final review" })).toHaveValue("Final review");
 });
 
-test("native drag/drop moves a card and dropping in the same column is a no-op", async ({ page, isMobile }) => {
+test("pointer drag moves a card and dropping at the same position is a no-op", async ({ page, isMobile }) => {
   test.skip(isMobile, "Touch users move cards through the editor's column selector.");
-  const card = page.getByRole("article", { name: "Design sprint plan" });
+  const card = page.getByRole("button", { name: "Drag Design sprint plan" });
   const todo = page.getByRole("region", { name: "To do column" });
-  await card.dragTo(todo.locator(".column-header"));
+  async function dragTo(target: import('@playwright/test').Locator) {
+    const from = (await card.boundingBox())!, to = (await target.boundingBox())!;
+    await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2);
+    await page.mouse.down(); await page.mouse.move(from.x + 9, from.y + 9);
+    await page.mouse.move(to.x + to.width / 2, to.y + to.height / 2, { steps: 12 }); await page.mouse.up();
+  }
+  await dragTo(card);
   await expect(todo.getByRole("article")).toHaveCount(1);
   const done = page.getByRole("region", { name: "Done column" });
-  await card.dragTo(done.locator(".column-header"));
+  await dragTo(done.locator(".card-list"));
   await expect(done.getByRole("article", { name: "Design sprint plan" })).toBeVisible();
   await expect(todo.getByRole("article")).toHaveCount(0);
-  await expect(todo.getByText("A little breathing room.")).toBeVisible();
+  await expect(todo.getByText("No cards")).toBeVisible();
   await expect(page.getByRole("article")).toHaveCount(6);
 });
 

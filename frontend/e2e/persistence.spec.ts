@@ -21,11 +21,12 @@ test("retry after a lost creation response does not duplicate the card", async (
       await route.abort("failed");
     });
     await page.getByRole("button", { name: "Create card", exact: true }).click();
-    await expect(page.getByRole("alert")).toBeVisible();
+    await expect(page.getByRole('dialog', { name: 'New card' }).getByRole("alert")).toBeVisible();
     await page.getByRole("button", { name: "Create card", exact: true }).click();
-    await expect(page.getByRole("alert")).toBeVisible();
+    await expect(page.getByRole('dialog', { name: 'New card' }).getByRole("alert")).toBeVisible();
     await expect(page.getByRole("button", { name: "Create card", exact: true })).toBeEnabled();
     await page.getByRole("button", { name: "Cancel", exact: true }).click();
+    await page.getByRole('button', { name: 'Discard changes' }).click();
     await expect(page.getByRole("article", { name: title, exact: true })).toBeVisible();
     const saved = await (await page.request.get(`/api/boards/${boardId}`)).json() as BoardState;
     expect(saved.board.columns.flatMap(column => column.cards).filter(card => card.title === title)).toHaveLength(1);
@@ -48,6 +49,7 @@ test("real API saves card creation, editing, movement, deletion, and reload/logi
     await page.getByLabel("Details", { exact: true }).fill("First saved details");
     await page.getByRole("button", { name: "Create card", exact: true }).click();
     await expect(page.getByRole("article", { name: title, exact: true })).toBeVisible();
+    await expect(page.getByText('Your board is saved.', { exact: true })).toBeVisible();
     await page.reload();
     await page.getByRole("button", { name: `Edit ${title}`, exact: true }).click();
     await page.getByLabel("Title", { exact: true }).fill(`${title} edited`);
@@ -62,6 +64,7 @@ test("real API saves card creation, editing, movement, deletion, and reload/logi
     await expect(page.getByRole("article", { name: `${title} edited`, exact: true })).toContainText("Persisted through FastAPI and SQLite");
     await page.getByRole("button", { name: `Delete ${title} edited`, exact: true }).click();
     await expect(page.getByRole("article", { name: `${title} edited`, exact: true })).toHaveCount(0);
+    await expect(page.getByText('Your board is saved.', { exact: true })).toBeVisible();
     await page.reload();
     await expect(page.getByRole("progressbar", { name: "Project progress" })).toBeVisible();
     await expect(page.getByRole("article", { name: `${title} edited`, exact: true })).toHaveCount(0);

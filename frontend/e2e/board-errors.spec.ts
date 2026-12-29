@@ -20,6 +20,7 @@ test("a failed card save retains the draft and an explicit retry persists it", a
   fail = false;
   await page.getByRole("button", { name: "Save changes" }).click();
   await expect(page.getByRole("article", { name: "Recovered draft" })).toBeVisible();
+  await expect(page.getByText('Your board is saved.', { exact: true })).toBeVisible();
   await page.reload();
   await expect(page.getByRole("article", { name: "Recovered draft" })).toBeVisible();
 });
@@ -55,7 +56,7 @@ test("an expired session during save removes the board and its draft", async ({ 
   await page.getByLabel("Title", { exact: true }).fill("Private unsaved draft");
   await context.clearCookies();
   await page.getByRole("button", { name: "Save changes" }).click();
-  await expect(page.getByRole("heading", { name: "Welcome back" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Sign in to Kanban" })).toBeVisible();
   await expect(page.getByRole("dialog")).toHaveCount(0);
   await expect(page.getByRole("article")).toHaveCount(0);
 });

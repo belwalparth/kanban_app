@@ -20,8 +20,9 @@ test("Google sign-in navigation restores a private session and logout clears the
   const google = page.getByRole("link", { name: "Continue with Google" });
   await expect(google).toHaveAttribute("href", "/api/auth/google/start");
   await google.click();
-  await expect(page.getByRole("heading", { name: "Project board." })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Project board" })).toBeVisible();
   await expect(page.getByText("Google Person", { exact: true })).toBeVisible();
+  await expect(page.getByText('Your board is saved.', { exact: true })).toBeVisible();
   await page.reload();
   await expect(page.getByRole("article")).toHaveCount(6);
   await page.getByRole("button", { name: "Board assistant", exact: true }).click();

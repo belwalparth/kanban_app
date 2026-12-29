@@ -1,5 +1,7 @@
 # Vercel deployment
 
+Phase 6 changes the static UI and adds a private sequence read while retaining schema/floor 9. No new migration/service/grant is needed beyond the unreleased Phase 4 requirements below. Font files/license are included in the static export. Keep CSP finalization in the build. The phase branch disables automatic deployment; no hosted release is authorized. See [Phase 6 verification](HARDENING_PHASE6.md).
+
 Phase 4 requires schema/floor 9; see [history release and rollback](HARDENING_PHASE4.md). Drain old writers before migration, preserve existing data/private backups, and validate event INSERT/read, undo/redo, trigger protections and board-delete cascades with the restricted role in an explicitly approved preview. No hosted migration/reset/deployment has been authorized for this phase. Previous schema references below are historical preparation.
 
 Phase 3 requires schema 8 and a restricted runtime grant for board_events SELECT/INSERT plus sequence usage. Follow [Phase 3 release and rollback](HARDENING_PHASE3.md) after reviewing the earlier account-preserving fresh-start plan. No hosted reset/migration/deployment is authorized by Phase 3 implementation approval. Pause old writers before schema 8; pre-8 binaries cannot maintain departure cleanup/audit. The schema-7 instructions below are historical preparation.

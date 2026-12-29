@@ -1,6 +1,8 @@
 # Phase 6 design proposal
 
-Status: design review, awaiting approval before application changes. Branch: `hardening-phase-6`. The user explicitly moved this phase ahead of Phase 5. The running app remains Phase 4. Baseline: [successful Phase 4 CI](https://github.com/belwalparth/kanban_app/actions/runs/52560592281), backend 452 passed/4 skipped, frontend 112 passed, 75 unique browser passes/7 remaining skips, lint/typecheck/audit/export passed.
+Status: approved by the user with "yes, also use a skill to make the UI non-AI engineered". Implementation is on `hardening-phase-6`, explicitly ahead of Phase 5. The design-only commit `15acaea` also passed [the complete pre-implementation CI baseline](https://github.com/belwalparth/kanban_app/actions/runs/52573945580): backend 452 passed/4 skipped, frontend 112 passed, 75 unique browser passes/7 remaining skips, lint/typecheck/audit/export passed. See [implementation report](HARDENING_PHASE6.md) for current verification and local release state.
+
+Applied skill: Anthropic's [frontend-design SKILL.md](https://github.com/anthropics/skills/blob/main/skills/frontend-design/SKILL.md), found with the installed find-skills workflow. The approved daily-work board is the main visual element; typography, useful grouping and explicit interactions provide its identity. The skill's generic hero/motion examples do not override this brief. Screenshot review removed excess header space and corrected the mobile filter width. No design generator or hosted design service is required.
 
 ## Direction
 

@@ -1,5 +1,9 @@
 # Shared-board API
 
+## Phase 6 refresh (schema 9 unchanged)
+
+`GET /api/boards/{id}/sequence` returns only `{revision}` to a current owner/member in a read transaction; outsiders receive 404. It is authenticated and no-store. Visible tabs poll about every five seconds with error backoff and fetch board content only when changed. Drafts and pending operation overlays survive refresh; 401/404 clear inaccessible private state. No new database table or grant is needed. See [Phase 6 verification](HARDENING_PHASE6.md).
+
 ## Phase 4 history (schema 9)
 
 | Endpoint | Current-member permission/result |

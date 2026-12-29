@@ -176,11 +176,11 @@ export function KanbanBoard({ username, userId, onSignOut, onSignOutEverywhere, 
     <header className="workspace-bar">
       <div className="wordmark"><span className="brand-mark" aria-hidden="true"><i /><i /><i /></span>Kanban<span className="wordmark-divider" /> <span className="workspace-name">My workspace</span></div>
       <div className="workspace-actions"><span className="workspace-badge"><span aria-hidden="true" />{username ?? "Demo workspace"}</span>
-        {onSignOut && <button type="button" className="quiet-button" onClick={onSignOut} disabled={signingOut || locks.request || locks.management}>{signingOut ? "Signing out..." : "Sign out"}</button>}
-        {onSignOutEverywhere && <button type="button" className="quiet-button" onClick={onSignOutEverywhere} disabled={signingOut || locks.request || locks.management}>Sign out everywhere</button>}
+        {onSignOut && <button type="button" className="quiet-button" onClick={onSignOut} disabled={pickerLocked} title={locks.draft ? "Finish or discard your unsaved draft before signing out." : undefined}>{signingOut ? "Signing out..." : "Sign out"}</button>}
+        {onSignOutEverywhere && <button type="button" className="quiet-button" onClick={onSignOutEverywhere} disabled={pickerLocked} title={locks.draft ? "Finish or discard your unsaved draft before signing out." : undefined}>Sign out everywhere</button>}
       </div>
     </header>
-    <div className="workspace-content"><div className="board-shell">
+    <main className="workspace-content" id="main-board"><div className="board-shell">
       {loading || listError ? <div className="session-retry">
         {loading ? <p role="status">Loading your boards...</p> : <><p role="alert">{listError}</p><button className="primary-button" onClick={reloadList}>Try again</button></>}
       </div> : <>
@@ -216,6 +216,6 @@ export function KanbanBoard({ username, userId, onSignOut, onSignOutEverywhere, 
           chatMemory={chatMemory[selected.id]} onChatMemoryChange={memory => setChatMemory(previous => inaccessible.current.has(selected.id) ? previous : { ...previous, [selected.id]: memory })} />
           : <div className="session-retry"><p role="alert">{boards.length ? "This board is unavailable. Choose another board or reload the list." : "You have no boards. Create a board to get started."}</p></div>}
       </>}
-    </div></div>
+    </div></main>
   </div>;
 }

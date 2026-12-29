@@ -42,20 +42,10 @@ export function SignIn({ config, onSignedIn }: { config: AuthConfig; onSignedIn:
   }
 
   return (
-    <div className="sign-in-layout">
-      <section className="sign-in-story" aria-label="Welcome to Kanban">
-        <p className="eyebrow">Small steps. Meaningful progress.</p>
-        <h1>A little structure.<br />A lot of possibility<span className="heading-dot">.</span></h1>
-        <p>Your ideas, priorities, and next steps. Together in one focused workspace.</p>
-        <div className="sign-in-illustration" aria-hidden="true">
-          <div><i /><span /><span /></div><div><i /><span /></div><div><i /><span /></div>
-        </div>
-        <p className="sign-in-caption">Make room for what comes next.</p>
-      </section>
+    <main className="sign-in-layout">
       <section className="sign-in-card" aria-labelledby="sign-in-heading">
-        <p className="eyebrow">Your workspace awaits</p>
-        <h2 id="sign-in-heading">Welcome back</h2>
-        <p>Sign in to get your project moving.</p>
+        <h1 id="sign-in-heading">Sign in to Kanban</h1>
+        <p>Open your boards and shared projects.</p>
         {callbackError && <p className="auth-error" role="alert">{callbackError}</p>}
         {config.google && <a className="google-sign-in" href="/api/auth/google/start">Continue with Google</a>}
         {!config.google && !config.demo && <p role="status">Sign-in is temporarily unavailable. Please try again later.</p>}
@@ -69,6 +59,6 @@ export function SignIn({ config, onSignedIn }: { config: AuthConfig; onSignedIn:
         </form>
         <p className="demo-credentials">Local demo access: <code>user</code> / <code>password</code></p></>}
       </section>
-    </div>
+    </main>
   );
 }

@@ -34,6 +34,11 @@ export async function loadBoard(boardId: number): Promise<BoardState> {
   if (!response.ok) throw new BoardApiError(response.status);
   return response.json();
 }
+export async function loadSequence(boardId: number): Promise<{ revision: number }> {
+  const response = await fetch(`/api/boards/${boardId}/sequence`, { credentials: 'same-origin', cache: 'no-store' });
+  if (!response.ok) throw new BoardApiError(response.status);
+  return response.json();
+}
 export async function saveBoard(state: BoardState, boardId: number, before: BoardState['board']): Promise<BoardState> {
   const operations = deriveOperations(before.columns, state.board.columns);
   return operations.length ? applyOperations(boardId, operations) : state;

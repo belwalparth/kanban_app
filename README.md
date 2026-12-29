@@ -2,7 +2,7 @@
 
 Next.js static UI served by FastAPI, with SQLite locally and PostgreSQL (Neon) in the cloud. Supports Google sign-in, multiple boards, invited members, card assignments/filters, card editing/movement, column renaming, and an optional OpenRouter assistant.
 
-Source is undergoing a seven-phase upgrade. Phase 4 adds history, grouped per-user undo/redo and deleted-card restoration on schema 9. Security, normalized storage, assignments and board lifecycle remain. The last recorded production release uses schema 4; this upgrade has not been deployed remotely. See [phase report](docs/HARDENING_PHASE4.md) and [plan](docs/Plan.md).
+Source is undergoing a seven-phase upgrade. The approved Phase 6 redesign runs ahead of Phase 5: readable compact cards, search, precise movement, independent saves, a docked assistant and refresh that preserves drafts. History/undo, security, assignments and normalized storage remain on schema 9. Phase 5 assistant safety is pending. The last recorded production release uses schema 4; this upgrade has not been deployed remotely. See [phase report](docs/HARDENING_PHASE6.md) and [plan](docs/Plan.md).
 
 ## Run locally
 
@@ -35,6 +35,8 @@ GitHub Actions runs these checks with disposable PostgreSQL 18. `hardening-phase
 New boards start empty. Manual saves use `/api/boards/{id}/operations`; unrelated edits can both succeed and stale edits return current values with 409. Board JSON is retained as a frozen migration snapshot. Sessions expire after eight hours. Sign out revokes the current session; Sign out everywhere revokes all sessions for that user. Schema 5 rejects old cookie-only sessions, requiring a fresh sign-in. APIs return no-store responses, enforce Origin on writes, and return 429 with Retry-After when limited. `/api/health` checks storage and returns 503 when unavailable.
 
 Assign current members in the card editor and filter cards by person, yourself or unassigned. Board settings lets members leave and owners transfer ownership or delete after confirmation. Removal/leave clears assignments and records audit events. Ownership transfer keeps the former owner as a member and revokes pending invitation links.
+
+Search titles/details and move cards with the drag handle or Move to. Keyboard: Space picks up/drops, arrows move, Escape cancels. Mobile lanes scroll inside the board and have a column selector. Changes save independently; failed drafts remain. Closing an unsaved draft asks before discarding. The assistant leaves the board visible. Visible tabs check for changes about every five seconds and keep drafts intact. Fonts are self-hosted with their license.
 
 Open Board history or a card's History to see changes and restore deleted cards. Undo/Redo apply to your card/column actions; one bulk or assistant request is one step. Ctrl/Cmd+Z and Shift+Ctrl/Cmd+Z leave native text editing alone. Conflicting changes are refused. Access/ownership changes remain audited and cannot grant permissions through undo. History starts when recording is introduced; earlier edits are not reconstructed.
 

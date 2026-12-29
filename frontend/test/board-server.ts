@@ -1,7 +1,10 @@
 import { vi } from "vitest";
 import { DEFAULT_COLUMNS } from "@/lib/board";
-import { BoardApiError, createBoard, listBoards, loadBoard, renameBoard, saveBoard, type BoardState } from "@/lib/board-api";
+import { BoardApiError, applyOperations, loadSequence, createBoard, listBoards, loadBoard, renameBoard, saveBoard, type BoardState } from "@/lib/board-api";
 import { getUndoState } from '@/lib/history-api';
+
+import { deriveOperations } from '@/lib/operations';
+import { applyMockOperations } from './apply-operations';
 
 export let stored: BoardState;
 export const boardNames = new Map<number, string>();
@@ -21,11 +24,14 @@ export function resetBoardServer() {
   stored = { revision: 0, board: { columns: structuredClone(DEFAULT_COLUMNS) } };
   vi.mocked(listBoards).mockImplementation(async () => [...boardNames].map(([id, name]) => ({ id, name, revision: getStoredBoard(id).revision })));
   vi.mocked(loadBoard).mockImplementation(async (id = 1) => structuredClone(getStoredBoard(id)));
-  vi.mocked(saveBoard).mockImplementation(async (state, id = 1) => {
-    if (state.revision !== getStoredBoard(id).revision) throw new BoardApiError(409);
-    const saved = structuredClone({ ...state, revision: state.revision + 1 });
-    storeBoard(id, saved);
-    return structuredClone(saved);
+  vi.mocked(loadSequence).mockImplementation(async (id = 1) => ({ revision: getStoredBoard(id).revision }));
+  vi.mocked(applyOperations).mockImplementation(async (id, operations) => {
+    const saved = applyMockOperations(getStoredBoard(id), operations);
+    storeBoard(id, saved); return structuredClone(saved);
+  });
+  vi.mocked(saveBoard).mockImplementation(async (state, id = 1, before = getStoredBoard(id).board) => {
+    const saved = applyMockOperations(getStoredBoard(id), deriveOperations(before.columns, state.board.columns));
+    storeBoard(id, saved); return structuredClone(saved);
   });
   vi.mocked(createBoard).mockImplementation(async name => {
     const id = Math.max(...boardNames.keys()) + 1;

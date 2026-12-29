@@ -10,7 +10,7 @@ import { resetBoardServer, stored } from "@/test/board-server";
 
 vi.mock("@/lib/chat-api", () => ({ sendChat: vi.fn() }));
 vi.mock("@/lib/auth", () => ({ getAuthConfig: vi.fn(), getSession: vi.fn(), signIn: vi.fn(), signOut: vi.fn() }));
-vi.mock("@/lib/board-api", async (original) => ({ ...await original<typeof import("@/lib/board-api")>(), listBoards: vi.fn(), createBoard: vi.fn(), renameBoard: vi.fn(), loadBoard: vi.fn(), saveBoard: vi.fn() }));
+vi.mock("@/lib/board-api", async (original) => ({ ...await original<typeof import("@/lib/board-api")>(), listBoards: vi.fn(), createBoard: vi.fn(), renameBoard: vi.fn(), loadSequence: vi.fn(), loadBoard: vi.fn(), saveBoard: vi.fn(), applyOperations: vi.fn() }));
 vi.mock('@/lib/history-api', async original => ({ ...await original<typeof import('@/lib/history-api')>(), getUndoState: vi.fn() }));
 beforeEach(() => {
   vi.resetAllMocks();
@@ -63,7 +63,7 @@ it("applies combined AI changes immediately and uses its revision for the next m
   expect(vi.mocked(saveBoard).mock.calls[0][0].revision).toBe(1);
 });
 
-it("prevents duplicate submissions and manual edits during AI requests, then restores focus", async () => {
+it("prevents duplicate submissions while allowing independent manual edits during AI requests, then restores focus", async () => {
   let finish!: (value: ChatResponse) => void;
   vi.mocked(sendChat).mockReturnValue(new Promise((resolve) => { finish = resolve; }));
   await show();
@@ -71,7 +71,7 @@ it("prevents duplicate submissions and manual edits during AI requests, then res
   fireEvent.submit(screen.getByRole("button", { name: "Working..." }).closest("form")!);
   expect(sendChat).toHaveBeenCalledTimes(1);
   expect(screen.getByLabelText("Message the assistant")).toBeDisabled();
-  expect(screen.getByRole("button", { name: "Delete Draft onboarding" })).toBeDisabled();
+  expect(screen.getByRole("button", { name: "Delete Draft onboarding" })).toBeEnabled();
   await act(async () => finish({ reply: "Done", updated: false, state: stored }));
   expect(screen.getByLabelText("Message the assistant")).toHaveFocus();
 });

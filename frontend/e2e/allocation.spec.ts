@@ -22,6 +22,7 @@ test('assignee picker supports keyboard selection, initials and filters without 
   await expect(page.getByRole('article')).toHaveCount(0);
   await page.getByLabel('Filter by assignee').selectOption('all');
   await expect(page.getByRole('article')).toHaveCount(6);
+  await expect(page.getByText('Your board is saved.', { exact: true })).toBeVisible();
   await page.reload();
   await expect(page.getByLabel('Assigned to Alex Owner', { exact: true })).toBeVisible();
   await expect(page.getByLabel('Assigned to Sam Member', { exact: true })).toHaveCount(0);

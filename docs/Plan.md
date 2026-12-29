@@ -449,3 +449,9 @@ Schema 9 protects append-only events and records grouped card/column changes, as
 The user explicitly requested "do phase 6 first", superseding the original ordering. Phase 4 is complete at `6bd8465`; [all Phase 4 CI checks passed](https://github.com/belwalparth/kanban_app/actions/runs/52560592281): backend 452 passed/4 skipped, frontend 112 passed, regular browsers 67 passed/15 skipped plus 8 real multi-user cases, lint, typecheck, audit and export. This is the baseline before any Phase 6 implementation.
 
 Work on `hardening-phase-6`. Present [design plan and desktop/mobile wireframes](PHASE6_DESIGN.md) before coding and await design approval. Current step changes documentation only; the running app stays on Phase 4. Implement Phase 6 after approval, run all checks, commit/push and stop again. Phase 5 assistant typed output, previews and prompt-injection protection are deferred, not complete. Production reset, migrations and deployment still require separate explicit authorization.
+
+## Phase 6 execution (2026-12-29)
+
+The user approved the wireframes and asked to use a design skill. Apply Anthropic's frontend-design skill within the approved daily-work board direction, discovered using find-skills. The full design-commit CI at `15acaea` passed before implementation; see [Phase 6 report](HARDENING_PHASE6.md) for baseline counts, confirmed regressions and results.
+
+Implement readable self-hosted typography, compact plain controls/cards, search, safe member names, precise mouse/touch/keyboard movement and Move to fallback, independent optimistic saves with rollback, a non-modal assistant, dirty-draft warnings and visible-tab sequence polling that preserves drafts. Schema remains 9; no normalization reset, migration or remote deployment is needed or authorized. Preserve the current local data during the runtime upgrade. Run all checks, commit/push and STOP for approval. Phase 5 remains pending.

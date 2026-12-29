@@ -1,5 +1,7 @@
 # Google sign-in (Part 13)
 
+Phase 6 keeps the same authentication and schema 9. The assistant is now a non-modal panel; visible tabs refresh shared changes about every five seconds while preserving drafts. Real multi-account Google consent and hosted release checks remain separate. See [Phase 6 report](HARDENING_PHASE6.md).
+
 Phase 4 adds board/card history, deleted-card restoration and per-user grouped Undo/Redo with schema 9. Google authentication and the existing local accounts/sessions are preserved. Hosted deployment remains pending separate authorization; see [Phase 4 verification](HARDENING_PHASE4.md).
 
 ## Sharing boards

@@ -3,7 +3,7 @@ import "./globals.css";
 
 export const metadata: Metadata = {
   title: "Project board | Kanban",
-  description: "A focused workspace to organize your ideas and keep your project moving.",
+  description: "Manage project cards and shared boards.",
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {

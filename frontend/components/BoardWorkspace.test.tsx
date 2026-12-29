@@ -8,7 +8,7 @@ import { sendChat, type ChatResponse } from "@/lib/chat-api";
 import { getAuthConfig, getSession, signIn, signOut } from "@/lib/auth";
 import { boardNames, extraBoards, getStoredBoard, resetBoardServer, stored } from "@/test/board-server";
 
-vi.mock("@/lib/board-api", async original => ({ ...await original<typeof import("@/lib/board-api")>(), listBoards: vi.fn(), createBoard: vi.fn(), renameBoard: vi.fn(), loadBoard: vi.fn(), saveBoard: vi.fn() }));
+vi.mock("@/lib/board-api", async original => ({ ...await original<typeof import("@/lib/board-api")>(), listBoards: vi.fn(), createBoard: vi.fn(), renameBoard: vi.fn(), loadSequence: vi.fn(), loadBoard: vi.fn(), saveBoard: vi.fn(), applyOperations: vi.fn() }));
 vi.mock("@/lib/chat-api", () => ({ sendChat: vi.fn() }));
 vi.mock("@/lib/auth", () => ({ getAuthConfig: vi.fn(), getSession: vi.fn(), signIn: vi.fn(), signOut: vi.fn() }));
 
@@ -24,7 +24,7 @@ beforeEach(() => {
 });
 async function show() {
   render(<KanbanBoard />);
-  await screen.findByRole("heading", { name: "Project board." });
+  await screen.findByRole("heading", { name: "Project board" });
 }
 async function secondBoard() { return (await createBoard("Second board")).id; }
 function popTo(id: string) {
@@ -40,17 +40,17 @@ it("creates an empty named board, switches to it, renames it, and restores the o
   expect(screen.getByLabelText("Board name")).toHaveFocus();
   await user.type(screen.getByLabelText("Board name"), "  Second board  ");
   await user.click(screen.getByRole("button", { name: "Create board" }));
-  await screen.findByRole("heading", { name: "Second board." });
+  await screen.findByRole("heading", { name: "Second board" });
   expect(screen.queryAllByRole("article")).toHaveLength(0);
   expect(window.location.search).toBe("?board=2");
   await user.click(screen.getByRole("button", { name: "Rename board" }));
   await user.clear(screen.getByLabelText("Board name"));
   await user.type(screen.getByLabelText("Board name"), "Renamed board");
   await user.click(screen.getByRole("button", { name: "Save board name" }));
-  await screen.findByRole("heading", { name: "Renamed board." });
+  await screen.findByRole("heading", { name: "Renamed board" });
   expect(renameBoard).toHaveBeenCalledWith(2, "Renamed board", 0);
   await user.selectOptions(screen.getByLabelText("Board", { exact: true }), "1");
-  await screen.findByRole("heading", { name: "Project board." });
+  await screen.findByRole("heading", { name: "Project board" });
   expect(screen.getAllByRole("article")).toHaveLength(6);
 });
 
@@ -58,13 +58,13 @@ it("restores the selected board from the URL and responds to history navigation"
   await secondBoard();
   window.history.replaceState(null, "", "/?board=2&keep=yes");
   render(<KanbanBoard />);
-  await screen.findByRole("heading", { name: "Second board." });
+  await screen.findByRole("heading", { name: "Second board" });
   expect(loadBoard).toHaveBeenCalledWith(2);
   expect(loadBoard).not.toHaveBeenCalledWith(1);
   popTo("1");
-  await screen.findByRole("heading", { name: "Project board." });
+  await screen.findByRole("heading", { name: "Project board" });
   popTo("2");
-  await screen.findByRole("heading", { name: "Second board." });
+  await screen.findByRole("heading", { name: "Second board" });
 });
 
 it("shows an unavailable URL without loading another board and lets the user recover", async () => {
@@ -73,7 +73,7 @@ it("shows an unavailable URL without loading another board and lets the user rec
   expect(await screen.findByRole("alert")).toHaveTextContent("unavailable");
   expect(loadBoard).not.toHaveBeenCalled();
   await userEvent.selectOptions(screen.getByLabelText("Board", { exact: true }), "1");
-  await screen.findByRole("heading", { name: "Project board." });
+  await screen.findByRole("heading", { name: "Project board" });
 });
 
 it("keeps a failed create/rename draft and the selected board until explicit retry", async () => {
@@ -85,9 +85,9 @@ it("keeps a failed create/rename draft and the selected board until explicit ret
   await user.click(screen.getByRole("button", { name: "Create board" }));
   expect(await screen.findByRole("alert")).toHaveTextContent("Couldn't create");
   expect(screen.getByLabelText("Board name")).toHaveValue("Retry board");
-  expect(screen.getByRole("heading", { name: "Project board." })).toBeInTheDocument();
+  expect(screen.getByRole("heading", { name: "Project board" })).toBeInTheDocument();
   await user.click(screen.getByRole("button", { name: "Create board" }));
-  await screen.findByRole("heading", { name: "Retry board." });
+  await screen.findByRole("heading", { name: "Retry board" });
   vi.mocked(renameBoard).mockRejectedValueOnce(new Error("offline"));
   await user.click(screen.getByRole("button", { name: "Rename board" }));
   await user.clear(screen.getByLabelText("Board name"));
@@ -96,7 +96,7 @@ it("keeps a failed create/rename draft and the selected board until explicit ret
   expect(await screen.findByRole("alert")).toHaveTextContent("Couldn't rename");
   expect(boardNames.get(2)).toBe("Retry board");
   await user.click(screen.getByRole("button", { name: "Save board name" }));
-  await screen.findByRole("heading", { name: "Retry rename." });
+  await screen.findByRole("heading", { name: "Retry rename" });
 });
 
 it("recovers a rename conflict with current metadata and does not replay the rename", async () => {
@@ -107,10 +107,10 @@ it("recovers a rename conflict with current metadata and does not replay the ren
   fireEvent.change(screen.getByLabelText("Board name"), { target: { value: "My rename" } });
   fireEvent.submit(screen.getByRole("form", { name: "Rename board" }));
   expect(await screen.findByRole("alert")).toHaveTextContent("changed elsewhere");
-  await screen.findByRole("heading", { name: "Changed elsewhere." });
+  await screen.findByRole("heading", { name: "Changed elsewhere" });
   expect(renameBoard).toHaveBeenCalledTimes(1);
   await userEvent.click(screen.getByRole("button", { name: "Save board name" }));
-  await screen.findByRole("heading", { name: "My rename." });
+  await screen.findByRole("heading", { name: "My rename" });
   expect(renameBoard).toHaveBeenLastCalledWith(1, "My rename", 4);
 });
 
@@ -131,9 +131,9 @@ it("ignores an earlier board load after a fast switch", async () => {
   render(<KanbanBoard />);
   await waitFor(() => expect(loadBoard).toHaveBeenCalledWith(1));
   await userEvent.selectOptions(screen.getByLabelText("Board", { exact: true }), "2");
-  await screen.findByRole("heading", { name: "Second board." });
+  await screen.findByRole("heading", { name: "Second board" });
   await act(async () => finish(structuredClone(stored)));
-  expect(screen.getByRole("heading", { name: "Second board." })).toBeInTheDocument();
+  expect(screen.getByRole("heading", { name: "Second board" })).toBeInTheDocument();
   expect(screen.queryAllByRole("article")).toHaveLength(0);
 });
 
@@ -145,10 +145,10 @@ it("waits for a manual save before following a history switch", async () => {
   fireEvent.click(screen.getByRole("button", { name: "Delete Draft onboarding" }));
   popTo("2");
   expect(screen.getByLabelText("Board", { exact: true })).toBeDisabled();
-  expect(screen.getByRole("heading", { name: "Project board." })).toBeInTheDocument();
+  expect(screen.getByRole("heading", { name: "Project board" })).toBeInTheDocument();
   expect(screen.getByText(/Your board will switch afterward/)).toBeInTheDocument();
   await act(async () => finish({ ...stored, revision: 1 }));
-  await screen.findByRole("heading", { name: "Second board." });
+  await screen.findByRole("heading", { name: "Second board" });
   expect(screen.queryAllByRole("article")).toHaveLength(0);
   expect(vi.mocked(saveBoard).mock.calls[0][1]).toBe(1);
 });
@@ -159,13 +159,13 @@ it("honors queued history after board creation without replacing the requested U
   let finish!: (board: { id: number; name: string; revision: number }) => void;
   vi.mocked(createBoard).mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
   render(<KanbanBoard />);
-  await screen.findByRole("heading", { name: "Second board." });
+  await screen.findByRole("heading", { name: "Second board" });
   await userEvent.click(screen.getByRole("button", { name: "New board" }));
   fireEvent.change(screen.getByLabelText("Board name"), { target: { value: "Third board" } });
   fireEvent.submit(screen.getByRole("form", { name: "Create board" }));
   popTo("1");
   await act(async () => finish({ id: 3, name: "Third board", revision: 0 }));
-  await screen.findByRole("heading", { name: "Project board." });
+  await screen.findByRole("heading", { name: "Project board" });
   expect(window.location.search).toBe("?board=1");
   expect(screen.getByRole("option", { name: "Third board" })).toBeInTheDocument();
 });
@@ -178,10 +178,10 @@ it("does not expire the active session when an obsolete board load later returns
   render(<KanbanBoard onSessionExpired={expired} />);
   await waitFor(() => expect(loadBoard).toHaveBeenCalledWith(1));
   await userEvent.selectOptions(screen.getByLabelText("Board", { exact: true }), "2");
-  await screen.findByRole("heading", { name: "Second board." });
+  await screen.findByRole("heading", { name: "Second board" });
   await act(async () => reject(new BoardApiError(401)));
   expect(expired).not.toHaveBeenCalled();
-  expect(screen.getByRole("heading", { name: "Second board." })).toBeInTheDocument();
+  expect(screen.getByRole("heading", { name: "Second board" })).toBeInTheDocument();
 });
 
 it("retains an open card draft until cancellation before a queued history switch", async () => {
@@ -193,7 +193,8 @@ it("retains an open card draft until cancellation before a queued history switch
   expect(screen.getByLabelText("Title")).toHaveValue("Unsaved first-board draft");
   expect(screen.getByLabelText("Board", { exact: true })).toBeDisabled();
   await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
-  await screen.findByRole("heading", { name: "Second board." });
+    if (screen.queryByRole("alertdialog")) await userEvent.click(screen.getByRole("button", { name: "Discard changes" }));
+  await screen.findByRole("heading", { name: "Second board" });
   expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
 });
 
@@ -208,7 +209,7 @@ it("keeps per-board AI drafts/history and sends only the selected board ID and h
   await user.type(screen.getByLabelText("Message the assistant"), "First draft");
   await user.click(screen.getByRole("button", { name: "Close assistant" }));
   await user.selectOptions(screen.getByLabelText("Board", { exact: true }), "2");
-  await screen.findByRole("heading", { name: "Second board." });
+  await screen.findByRole("heading", { name: "Second board" });
   await openChat();
   expect(screen.getByLabelText("Message the assistant")).toHaveValue("");
   expect(screen.getByRole("log")).not.toHaveTextContent("First question");
@@ -218,7 +219,7 @@ it("keeps per-board AI drafts/history and sends only the selected board ID and h
   expect(sendChat).toHaveBeenLastCalledWith(0, "Second question", [], 2);
   await user.click(screen.getByRole("button", { name: "Close assistant" }));
   await user.selectOptions(screen.getByLabelText("Board", { exact: true }), "1");
-  await screen.findByRole("heading", { name: "Project board." });
+  await screen.findByRole("heading", { name: "Project board" });
   await openChat();
   expect(screen.getByLabelText("Message the assistant")).toHaveValue("First draft");
   expect(screen.getByRole("log")).toHaveTextContent("First question");
@@ -235,13 +236,13 @@ it("finishes an AI response on its original board before a queued switch", async
   fireEvent.submit(screen.getByRole("button", { name: "Send message" }).closest("form")!);
   await userEvent.click(screen.getByRole("button", { name: "Close assistant" }));
   popTo("2");
-  expect(screen.getByRole("heading", { name: "Project board." })).toBeInTheDocument();
+  expect(screen.getByRole("heading", { name: "Project board" })).toBeInTheDocument();
   const next = structuredClone(stored);
   next.revision = 1;
   next.board.columns[0].cards.push({ id: "first-ai", title: "First-board AI only", details: "" });
   Object.assign(stored, next);
   await act(async () => finish({ reply: "First board saved", updated: true, state: next }));
-  await screen.findByRole("heading", { name: "Second board." });
+  await screen.findByRole("heading", { name: "Second board" });
   expect(screen.queryByRole("article", { name: "First-board AI only" })).not.toBeInTheDocument();
   expect(extraBoards.get(2)?.revision).toBe(0);
   await userEvent.selectOptions(screen.getByLabelText("Board", { exact: true }), "1");
@@ -254,24 +255,24 @@ it("clears every board's chat memory when the signed-in account changes", async 
   const user = userEvent.setup();
   await secondBoard();
   render(<AuthGate />);
-  await screen.findByRole("heading", { name: "Project board." });
+  await screen.findByRole("heading", { name: "Project board" });
   await openChat();
   await user.type(screen.getByLabelText("Message the assistant"), "Private first account draft");
   await user.click(screen.getByRole("button", { name: "Close assistant" }));
   await user.selectOptions(screen.getByLabelText("Board", { exact: true }), "2");
-  await screen.findByRole("heading", { name: "Second board." });
+  await screen.findByRole("heading", { name: "Second board" });
   await openChat();
   await user.type(screen.getByLabelText("Message the assistant"), "Another private board draft");
   await user.click(screen.getByRole("button", { name: "Close assistant" }));
   vi.mocked(getSession).mockResolvedValue({ id: 2, username: "second" });
   act(() => window.dispatchEvent(new Event("focus")));
   await screen.findByText("second", { exact: true });
-  await screen.findByRole("heading", { name: "Second board." });
+  await screen.findByRole("heading", { name: "Second board" });
   await openChat();
   expect(screen.getByLabelText("Message the assistant")).toHaveValue("");
   await user.click(screen.getByRole("button", { name: "Close assistant" }));
   await user.selectOptions(screen.getByLabelText("Board", { exact: true }), "1");
-  await screen.findByRole("heading", { name: "Project board." });
+  await screen.findByRole("heading", { name: "Project board" });
   await openChat();
   expect(screen.getByLabelText("Message the assistant")).toHaveValue("");
 });

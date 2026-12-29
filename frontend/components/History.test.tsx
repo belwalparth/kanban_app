@@ -7,7 +7,7 @@ import { changeHistory, getHistory, getDeletedCards, getUndoState, type HistoryE
 import { resetBoardServer, stored } from '@/test/board-server';
 import { sendChat } from '@/lib/chat-api';
 
-vi.mock('@/lib/board-api', async original => ({ ...await original<typeof import('@/lib/board-api')>(), listBoards: vi.fn(), createBoard: vi.fn(), renameBoard: vi.fn(), loadBoard: vi.fn(), saveBoard: vi.fn(), applyOperations: vi.fn() }));
+vi.mock('@/lib/board-api', async original => ({ ...await original<typeof import('@/lib/board-api')>(), listBoards: vi.fn(), createBoard: vi.fn(), renameBoard: vi.fn(), loadSequence: vi.fn(), loadBoard: vi.fn(), saveBoard: vi.fn(), applyOperations: vi.fn() }));
 vi.mock('@/lib/history-api', async original => ({ ...await original<typeof import('@/lib/history-api')>(), getUndoState: vi.fn(), getHistory: vi.fn(), getDeletedCards: vi.fn(), changeHistory: vi.fn() }));
 vi.mock('@/lib/chat-api', () => ({ sendChat: vi.fn() }));
 const step = (id: string): HistoryStep => ({ group_id: id.repeat(32), source: 'user', operation: 'update_card', count: 1 });

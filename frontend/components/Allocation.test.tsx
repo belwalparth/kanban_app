@@ -6,7 +6,7 @@ import { BoardApiError, listBoards } from '@/lib/board-api';
 import { deleteBoard, leaveBoard, transferOwnership } from '@/lib/sharing-api';
 import { boardNames, resetBoardServer, stored } from '@/test/board-server';
 
-vi.mock('@/lib/board-api', async original => ({ ...await original<typeof import('@/lib/board-api')>(), listBoards: vi.fn(), createBoard: vi.fn(), renameBoard: vi.fn(), loadBoard: vi.fn(), saveBoard: vi.fn() }));
+vi.mock('@/lib/board-api', async original => ({ ...await original<typeof import('@/lib/board-api')>(), listBoards: vi.fn(), createBoard: vi.fn(), renameBoard: vi.fn(), loadSequence: vi.fn(), loadBoard: vi.fn(), saveBoard: vi.fn(), applyOperations: vi.fn() }));
 vi.mock('@/lib/sharing-api', async original => ({ ...await original<typeof import('@/lib/sharing-api')>(), deleteBoard: vi.fn(), leaveBoard: vi.fn(), transferOwnership: vi.fn() }));
 
 vi.mock('@/lib/history-api', async original => ({ ...await original<typeof import('@/lib/history-api')>(), getUndoState: vi.fn() }));

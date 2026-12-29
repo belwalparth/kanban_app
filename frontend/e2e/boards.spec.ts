@@ -6,13 +6,13 @@ test.beforeEach(async ({ page }) => {
 
 test("create, rename, switch, history and reload preserve independent boards", async ({ page }) => {
   await page.goto("/");
-  await expect(page.getByRole("heading", { name: "Project board." })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Project board" })).toBeVisible();
   await page.getByRole("button", { name: "New board", exact: true }).click();
   await expect(page.getByLabel("Board name", { exact: true })).toBeFocused();
   await page.getByLabel("Board name", { exact: true }).fill("Launch work");
   await page.getByRole("button", { name: "Create board", exact: true }).click();
   await expect(page).toHaveURL(/\?board=2$/);
-  await expect(page.getByRole("heading", { name: "Launch work." })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Launch work" })).toBeVisible();
   await expect(page.getByRole("article")).toHaveCount(0);
   await page.getByRole("button", { name: "Add card to Backlog" }).click();
   await page.getByLabel("Title", { exact: true }).fill("Only on launch board");
@@ -24,18 +24,19 @@ test("create, rename, switch, history and reload preserve independent boards", a
   await page.getByRole("button", { name: "Rename board", exact: true }).click();
   await page.getByLabel("Board name", { exact: true }).fill("Release board");
   await page.getByRole("button", { name: "Save board name" }).click();
-  await expect(page.getByRole("heading", { name: "Release board." })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Release board" })).toBeVisible();
   await expect(page.getByRole("button", { name: "Rename board", exact: true })).toBeFocused();
   await page.getByLabel("Board", { exact: true }).selectOption("1");
   await expect(page.getByRole("article")).toHaveCount(6);
   await expect(page.getByRole("article", { name: "Only on launch board" })).toHaveCount(0);
   await page.goBack();
-  await expect(page.getByRole("heading", { name: "Release board." })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Release board" })).toBeVisible();
   await expect(page.getByRole("article", { name: "Only on launch board" })).toBeVisible();
+  await expect(page.getByText('Your board is saved.', { exact: true })).toBeVisible();
   await page.reload();
   await expect(page.getByRole("region", { name: "Launch review column" })).toBeVisible();
   await page.goForward();
-  await expect(page.getByRole("heading", { name: "Project board." })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Project board" })).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
 });
 
@@ -56,7 +57,7 @@ test("assistant drafts and conversations are private to the selected board", asy
   await page.getByLabel("Message the assistant").fill("First draft");
   await page.keyboard.press("Escape");
   await page.getByLabel("Board", { exact: true }).selectOption("2");
-  await expect(page.getByRole("heading", { name: "Second board." })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Second board" })).toBeVisible();
   await page.getByRole("button", { name: "Board assistant", exact: true }).click();
   await expect(page.getByLabel("Message the assistant")).toHaveValue("");
   await expect(page.getByRole("log")).not.toContainText("First conversation");
@@ -86,7 +87,7 @@ test("history navigation waits for a pending AI response without mixing boards o
   try {
     await page.goto("/");
     await page.getByLabel("Board", { exact: true }).selectOption("2");
-    await expect(page.getByRole("heading", { name: "Second board." })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Second board" })).toBeVisible();
     await page.getByRole("button", { name: "Board assistant", exact: true }).click();
     await page.getByLabel("Message the assistant").fill("Create a temporary card");
     await page.getByRole("button", { name: "Send message" }).click();
@@ -94,9 +95,9 @@ test("history navigation waits for a pending AI response without mixing boards o
     await page.getByRole("button", { name: "Close assistant" }).click();
     await page.goBack();
     await expect(page.getByText(/Your board will switch afterward/)).toBeVisible();
-    await expect(page.getByRole("heading", { name: "Second board." })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Second board" })).toBeVisible();
     release();
-    await expect(page.getByRole("heading", { name: "Project board." })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Project board" })).toBeVisible();
     await expect(page.getByRole("article", { name: "Second board AI only" })).toHaveCount(0);
     await page.goForward();
     await expect(page.getByRole("article", { name: "Second board AI only" })).toBeVisible();
@@ -110,7 +111,7 @@ test("invalid board links recover through the selector without revealing other b
   await expect(page.locator(".session-retry").getByRole("alert")).toContainText("unavailable");
   await expect(page.getByRole("article")).toHaveCount(0);
   await page.getByLabel("Board", { exact: true }).selectOption("1");
-  await expect(page.getByRole("heading", { name: "Project board." })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Project board" })).toBeVisible();
 });
 
 test("board selection works with keyboard and mobile controls without overflowing long names", async ({ page, boardStore }, testInfo) => {
@@ -118,13 +119,13 @@ test("board selection works with keyboard and mobile controls without overflowin
   boardStore.additional.set(2, { name, state: { revision: 0, board: { columns: structuredClone(boardStore.state.board.columns).map(column => ({ ...column, cards: [] })) } } });
   await page.goto("/");
   const picker = page.getByLabel("Board", { exact: true });
-  await expect(page.getByRole("heading", { name: "Project board." })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Project board" })).toBeVisible();
   if (testInfo.project.name === "desktop") {
     await picker.focus();
     await page.keyboard.press("End");
     await page.keyboard.press("Enter");
   } else await picker.selectOption("2");
-  await expect(page.getByRole("heading", { name: `${name}.`, exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { name: `${name}`, exact: true })).toBeVisible();
   await expect(picker).toHaveValue("2");
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
 });
@@ -140,7 +141,7 @@ test("Back during pending creation keeps URL and board aligned after the new boa
   try {
     await page.goto("/");
     await page.getByLabel("Board", { exact: true }).selectOption("2");
-    await expect(page.getByRole("heading", { name: "Second board." })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Second board" })).toBeVisible();
     await page.getByRole("button", { name: "New board", exact: true }).click();
     await page.getByLabel("Board name", { exact: true }).fill("Third board");
     await page.getByRole("button", { name: "Create board", exact: true }).click();
@@ -148,7 +149,7 @@ test("Back during pending creation keeps URL and board aligned after the new boa
     await page.goBack();
     await expect(page.getByText(/Your board will switch afterward/)).toBeVisible();
     release();
-    await expect(page.getByRole("heading", { name: "Project board." })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Project board" })).toBeVisible();
     await expect(page).toHaveURL(/\?board=1$/);
     await expect(page.getByRole("option", { name: "Third board", exact: true })).toHaveCount(1);
   } finally { release(); }
