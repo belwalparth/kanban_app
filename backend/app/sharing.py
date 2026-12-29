@@ -9,6 +9,7 @@ from pydantic import StringConstraints, field_validator
 from app.boards import BoardId, CurrentUser, DatabasePath, check_board_access
 from app.database import begin_write, connection, hash_login_value, is_postgres
 from app.models import BoardSummary, StrictModel
+from app.safety import consume_rate
 
 router = APIRouter(tags=["sharing"])
 INVITATION_LIFETIME = 7 * 24 * 60 * 60
@@ -38,6 +39,7 @@ def invitation_metadata(row):
 
 @router.post("/boards/{board_id}/invitations", status_code=201)
 def create_invitation(board_id: BoardId, data: InvitationEmail, user: CurrentUser, path: DatabasePath, request: Request):
+    consume_rate(path, 'invitations', str(user.id))
     now = int(time.time())
     token = secrets.token_urlsafe(32)
     with connection(path) as db:
@@ -59,6 +61,7 @@ def create_invitation(board_id: BoardId, data: InvitationEmail, user: CurrentUse
 
 @router.get("/boards/{board_id}/invitations")
 def list_invitations(board_id: BoardId, user: CurrentUser, path: DatabasePath):
+    consume_rate(path, 'invitations', str(user.id))
     with connection(path) as db:
         begin_write(db, path)
         check_board_access(db, path, board_id, user.id, owner=True)
@@ -68,6 +71,7 @@ def list_invitations(board_id: BoardId, user: CurrentUser, path: DatabasePath):
 
 @router.delete("/boards/{board_id}/invitations/{invitation_id}", status_code=204)
 def revoke_invitation(board_id: BoardId, invitation_id: BoardId, user: CurrentUser, path: DatabasePath):
+    consume_rate(path, 'invitations', str(user.id))
     with connection(path) as db:
         begin_write(db, path)
         check_board_access(db, path, board_id, user.id, owner=True)
@@ -123,6 +127,7 @@ def validated_invitation(db, path, token, user):
 
 @router.post("/invitations/inspect")
 def inspect_invitation(data: InvitationToken, user: CurrentUser, path: DatabasePath):
+    consume_rate(path, 'invitations', str(user.id))
     with connection(path) as db:
         begin_write(db, path)
         invite, board = validated_invitation(db, path, data.token, user)
@@ -131,6 +136,7 @@ def inspect_invitation(data: InvitationToken, user: CurrentUser, path: DatabaseP
 
 @router.post("/invitations/accept", response_model=BoardSummary)
 def accept_invitation(data: InvitationToken, user: CurrentUser, path: DatabasePath):
+    consume_rate(path, 'invitations', str(user.id))
     with connection(path) as db:
         begin_write(db, path)
         invite, board = validated_invitation(db, path, data.token, user)

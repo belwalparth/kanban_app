@@ -5,8 +5,12 @@ from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_vali
 ColumnId = Literal["backlog", "todo", "in-progress", "review", "done"]
 COLUMN_IDS = get_args(ColumnId)
 MAX_BOARD_BYTES = 1_000_000
-Title = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
-Identifier = Annotated[str, StringConstraints(min_length=1, pattern=r"\S")]
+MAX_CARD_TITLE = 200
+MAX_CARD_DETAILS = 20_000
+MAX_COLUMN_TITLE = 100
+MAX_CARD_ID = 128
+Title = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=MAX_CARD_TITLE)]
+Identifier = Annotated[str, StringConstraints(min_length=1, max_length=MAX_CARD_ID, pattern=r"\S")]
 
 
 class StrictModel(BaseModel):
@@ -21,12 +25,12 @@ class User(StrictModel):
 class Card(StrictModel):
     id: Identifier
     title: Title
-    details: str
+    details: Annotated[str, StringConstraints(max_length=MAX_CARD_DETAILS)]
 
 
 class Column(StrictModel):
     id: ColumnId
-    title: Title
+    title: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=MAX_COLUMN_TITLE)]
     cards: list[Card]
 
 

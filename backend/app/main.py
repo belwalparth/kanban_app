@@ -1,7 +1,7 @@
-import logging
 import os
 import secrets
 import sqlite3
+import json
 from contextlib import asynccontextmanager
 from pathlib import Path
 
@@ -16,13 +16,13 @@ from starlette.middleware.sessions import SessionMiddleware
 from app.auth import SESSION_COOKIE, SESSION_MAX_AGE, router as auth_router
 from app.boards import router as board_router
 from app.chat import router as chat_router
-from app.database import check_schema, initialize, is_postgres
+from app.database import check_schema, initialize, is_postgres, connection
+from app.safety import SafetyMiddleware, MAX_REQUEST_BYTES, logger
 from app.config import auth_settings
 from app.google_auth import create_google_client, router as google_router
 from app.sharing import router as sharing_router
 
 STATIC_DIR = Path(__file__).parent / "static"
-MAX_REQUEST_BYTES = 2_000_000
 
 
 def create_app(
@@ -55,6 +55,7 @@ def create_app(
         yield
 
     app = FastAPI(title="Kanban", lifespan=lifespan)
+    app.add_middleware(SafetyMiddleware)
     api = FastAPI(title="Kanban API")
     api.state.database_path = path
     api.state.allow_demo_login = demo
@@ -74,11 +75,6 @@ def create_app(
         if request.method not in ("GET", "HEAD", "OPTIONS") and request.headers.get("origin") != settings.base_url:
             return JSONResponse(status_code=403, content={"detail": "Request origin is not allowed"},
                                 headers={"Cache-Control": "no-store"})
-        if request.method not in ("GET", "HEAD", "OPTIONS"):
-            length = request.headers.get("content-length", "")
-            if (length.isdecimal() and int(length) > MAX_REQUEST_BYTES) or len(await request.body()) > MAX_REQUEST_BYTES:
-                return JSONResponse(status_code=413, content={"detail": "Request exceeds the 2 MB size limit"},
-                                    headers={"Cache-Control": "no-store"})
         response = await call_next(request)
         response.headers["Cache-Control"] = "no-store"
         return response
@@ -101,19 +97,26 @@ def create_app(
         code = getattr(error, "sqlite_errorcode", 0) & 0xFF
         if code in (sqlite3.SQLITE_BUSY, sqlite3.SQLITE_LOCKED):
             return JSONResponse(status_code=503, content={"detail": "Database is busy; try again"})
-        logging.getLogger(__name__).error("Database operation failed (%s)", type(error).__name__)
+        logger.error(json.dumps({'event': 'database_error', 'request_id': request.state.request_id,
+                                 'error_type': type(error).__name__}))
         return JSONResponse(status_code=500, content={"detail": "Database operation failed"})
 
     @api.exception_handler(psycopg.Error)
     async def postgres_error(request: Request, error: psycopg.Error):
         # Driver messages can contain credentials, SQL values, or board content.
-        logging.getLogger(__name__).error("Database operation failed (%s)", type(error).__name__)
+        logger.error(json.dumps({'event': 'database_error', 'request_id': request.state.request_id,
+                                 'error_type': type(error).__name__}))
         transient = isinstance(error, (psycopg.OperationalError, psycopg.errors.QueryCanceled))
         return JSONResponse(status_code=503 if transient else 500,
                             content={"detail": "Database unavailable; try again" if transient else "Database operation failed"})
 
     @api.get("/health")
-    async def health() -> dict[str, str]:
+    def health(request: Request):
+        try:
+            with connection(request.app.state.database_path, timeout=2) as db:
+                db.execute('SELECT id FROM users LIMIT 1').fetchone()
+        except (sqlite3.Error, psycopg.Error):
+            return JSONResponse({'status': 'unavailable'}, status_code=503)
         return {"status": "ok"}
 
     app.mount("/api", api)

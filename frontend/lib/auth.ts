@@ -1,3 +1,5 @@
+import { BoardApiError, rateLimitMessage } from "./board-api";
+
 export type User = { username: string; id?: number };
 export type AuthConfig = { google: boolean; demo: boolean };
 
@@ -24,11 +26,14 @@ export async function signIn(username: string, password: string): Promise<User> 
     throw new Error("Couldn't connect to the server. Please try again.");
   });
   if (response.status === 401) throw new Error("Username or password is incorrect.");
+  if (response.status === 429) {
+    throw new Error(rateLimitMessage(new BoardApiError(429, response.headers.get("Retry-After"))));
+  }
   if (!response.ok) throw new Error("Couldn't sign in. Please try again.");
   return response.json();
 }
 
-export async function signOut(): Promise<void> {
-  const response = await fetch("/api/auth/logout", { method: "POST", credentials: "same-origin" });
+export async function signOut(everywhere = false): Promise<void> {
+  const response = await fetch(everywhere ? "/api/auth/logout-everywhere" : "/api/auth/logout", { method: "POST", credentials: "same-origin" });
   if (!response.ok) throw new Error("Couldn't sign out. Please try again.");
 }

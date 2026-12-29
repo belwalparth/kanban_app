@@ -15,7 +15,7 @@ from fastapi import HTTPException
 from fastapi.testclient import TestClient
 from itsdangerous import TimestampSigner
 
-from app.auth import SESSION_COOKIE
+from app.auth import create_session, SESSION_COOKIE
 from app.boards import create_board, list_boards, read_board, rename_board, resolve_board_id, update_board
 from app.chat import ChatRequest, answer_chat, get_ai_client
 from app.database import (GOOGLE_ISSUER, SEED_PATH, begin_write, board_value, check_schema,
@@ -43,7 +43,7 @@ def clients(store, tmp_path):
         def client_for(user=None):
             client = stack.enter_context(TestClient(app, headers={"Origin": "http://testserver"}))
             if user:
-                payload = {"user_id": user.id, "expires_at": int(time.time()) + 3600}
+                payload = create_session(store, user.id)
                 client.cookies.set(SESSION_COOKIE, TimestampSigner(secret).sign(b64encode(json.dumps(payload).encode())).decode())
             return client
         yield client_for
@@ -56,7 +56,7 @@ def version_two(store):
     scripts = Path(__file__).parents[1] / "app" / "migrations"
     with connection(store) as db:
         begin_write(db, store)
-        for table in ("board_invitations", "board_memberships", "oauth_login_states", "google_identities", "boards", "users", "schema_migrations"):
+        for table in ("user_sessions", "rate_limits", "schema_compatibility", "board_invitations", "board_memberships", "oauth_login_states", "google_identities", "boards", "users", "schema_migrations"):
             db.execute(f"DROP TABLE {table}")
         db.execute("CREATE TABLE schema_migrations (version INTEGER PRIMARY KEY)")
         for version in (1, 2):

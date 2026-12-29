@@ -15,7 +15,7 @@ def main():
         raise RuntimeError("Browser fixture requires disposable local mode on localhost:8003")
     import uvicorn
     from itsdangerous import TimestampSigner
-    from app.auth import SESSION_COOKIE
+    from app.auth import create_session, SESSION_COOKIE
     from app.database import GOOGLE_ISSUER, initialize, provision_google_user
     from app.main import create_app
 
@@ -26,7 +26,7 @@ def main():
     for subject in ("owner", "first", "second"):
         user = provision_google_user(database, issuer=GOOGLE_ISSUER, subject=f"part20-{subject}",
                                      email=f"{subject}@example.test", display_name=f"Test {subject}", email_verified=True)
-        payload = {"user_id": user.id, "expires_at": int(time.time()) + 8 * 3600}
+        payload = create_session(database, user.id)
         cookie = TimestampSigner(secret).sign(b64encode(json.dumps(payload).encode())).decode()
         sessions[subject] = {"id": user.id, "cookie": {"name": SESSION_COOKIE, "value": cookie,
             "domain": "localhost", "path": "/", "httpOnly": True, "secure": False, "sameSite": "Lax"}}

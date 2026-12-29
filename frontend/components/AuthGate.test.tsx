@@ -18,6 +18,15 @@ beforeEach(() => {
   resetBoardServer();
 });
 
+it("signs out everywhere and removes private workspace state", async () => {
+  vi.mocked(getSession).mockResolvedValue({ username: "user", id: 1 });
+  render(<AuthGate />);
+  await userEvent.click(await screen.findByRole("button", { name: "Sign out everywhere" }));
+  expect(signOut).toHaveBeenCalledWith(true);
+  expect(await screen.findByRole("heading", { name: "Welcome back" })).toBeInTheDocument();
+  expect(screen.queryByRole("article")).not.toBeInTheDocument();
+});
+
 async function enterCredentials(username = "user", password = "password") {
   const user = userEvent.setup();
   await user.type(await screen.findByLabelText("Username"), username);

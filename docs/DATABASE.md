@@ -1,5 +1,11 @@
 # Database design
 
+## Phase 1 safety foundations
+
+Current source requires schema 5; hosted release remains at the last recorded schema 4 until approved migration/deployment. Migration 5 adds `schema_compatibility(id, minimum_app_schema)`, `user_sessions(token_hash, user_id, expires_at)` and `rate_limits(bucket, subject, window_end, hits)`, with session/user/expiry and rate-expiry indexes. Sessions reference users with cascade deletion. Rate subjects are hashed user IDs or peer IPs, never emails or tokens. Triggers bound individual JSON field lengths on insert/update. See [operations and compatibility](DATABASE_OPERATIONS.md).
+
+Boards still use whole-document JSON and revisions. Normalization, assignment, history and assistant operations are later phases awaiting approval. First sign-in still seeds sample cards; making all newly created boards empty belongs to Phase 2. Existing sharing contracts below remain active.
+
 ## Shared-board contract (Part 19)
 
 Schema 4 and the sharing API are specified in [SHARING_API.md](SHARING_API.md). This supersedes owner-only access below: accepted members can read/edit board contents and use AI, while owners alone rename boards and manage access. Ownership, existing JSON/revisions and initial-board provisioning are preserved. Metadata additionally reports `role`; no existing board is shared by migration.

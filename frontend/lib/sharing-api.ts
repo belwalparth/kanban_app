@@ -9,7 +9,7 @@ async function request<T>(path: string, method = "GET", data?: object): Promise<
     method, credentials: "same-origin", cache: "no-store",
     ...(data ? { headers: { "Content-Type": "application/json" }, body: JSON.stringify(data) } : {}),
   });
-  if (!response.ok) throw new BoardApiError(response.status);
+  if (!response.ok) throw new BoardApiError(response.status, response.headers.get("Retry-After"));
   return response.status === 204 ? undefined as T : response.json();
 }
 export const listInvitations = (id: number) => request<Invitation[]>(`boards/${id}/invitations`);

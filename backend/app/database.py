@@ -1,4 +1,5 @@
 import hashlib
+import json
 import sqlite3
 import time
 from contextlib import contextmanager
@@ -9,12 +10,12 @@ from fastapi import Request
 from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 
-from app.models import Board, User
+from app.models import Board, User, MAX_CARD_TITLE, MAX_CARD_DETAILS, MAX_CARD_ID, MAX_COLUMN_TITLE
 
 SEED_PATH = Path(__file__).with_name("seed.json")
 Database = Path | str
 GOOGLE_ISSUER = "https://accounts.google.com"
-SCHEMA_VERSIONS = (1, 2, 3, 4)
+SCHEMA_VERSIONS = (1, 2, 3, 4, 5)
 
 
 def is_postgres(target: Database) -> bool:
@@ -69,6 +70,54 @@ def decode_board(value) -> Board:
     return Board.model_validate(value) if isinstance(value, dict) else Board.model_validate_json(value)
 
 
+def execute_migration(db, target: Database, sql: str) -> None:
+    if is_postgres(target):
+        # No binding/preparation: PostgreSQL parses the entire script, including dollar-quoted functions.
+        db.db.execute(sql, prepare=False)
+        return
+    # executescript() commits pending transactions. Use SQLite's parser to keep DDL atomic.
+    statement = ''
+    for char in sql:
+        statement += char
+        if char == ';' and sqlite3.complete_statement(statement):
+            db.execute(statement)
+            statement = ''
+    if statement.strip():
+        db.execute(statement)
+
+
+def audit_input_limits(db) -> list[dict]:
+    """Return coordinates and lengths only; never board text or user identifiers."""
+    violations = []
+    for row in db.execute('SELECT id, board_json FROM boards ORDER BY id'):
+        board = row['board_json']
+        board = board if isinstance(board, dict) else json.loads(board)
+        for ci, column in enumerate(board.get('columns', [])):
+            fields = [(None, 'column_title', column.get('title', ''), MAX_COLUMN_TITLE)]
+            for index, card in enumerate(column.get('cards', [])):
+                fields.extend((index, field, card.get(field, ''), limit) for field, limit in
+                              [('id', MAX_CARD_ID), ('title', MAX_CARD_TITLE), ('details', MAX_CARD_DETAILS)])
+            for index, field, value, limit in fields:
+                if isinstance(value, str) and len(value) > limit:
+                    violations.append(dict(board_id=row['id'], column_index=ci, card_index=index,
+                                           field=field, length=len(value), maximum=limit))
+    return violations
+
+
+def verify_schema_contract(db) -> None:
+    for sql in (
+        'SELECT id, username FROM users LIMIT 0',
+        'SELECT id, user_id, name, board_json, revision FROM boards LIMIT 0',
+        'SELECT issuer, subject, user_id, email, display_name, email_verified FROM google_identities LIMIT 0',
+        'SELECT state_hash, browser_binding_hash, nonce, code_verifier, expires_at FROM oauth_login_states LIMIT 0',
+        'SELECT board_id, user_id, joined_at FROM board_memberships LIMIT 0',
+        'SELECT id, board_id, email, token_hash, expires_at, revoked_at, accepted_by, accepted_at FROM board_invitations LIMIT 0',
+        'SELECT token_hash, user_id, expires_at FROM user_sessions LIMIT 0',
+        'SELECT bucket, subject, window_end, hits FROM rate_limits LIMIT 0',
+    ):
+        db.execute(sql)
+
+
 def migrate(target: Database) -> None:
     """Explicit transactional setup; never called by PostgreSQL app startup."""
     if not is_postgres(target):
@@ -80,30 +129,32 @@ def migrate(target: Database) -> None:
         db.execute("CREATE TABLE IF NOT EXISTS schema_migrations (version INTEGER PRIMARY KEY)")
         versions = [row["version"] for row in db.execute("SELECT version FROM schema_migrations").fetchall()]
         if any(version not in SCHEMA_VERSIONS for version in versions):
-            raise RuntimeError("Unsupported database schema version")
+            raise RuntimeError("Use the matching newer migration runner; startup may still be compatible")
         for version in SCHEMA_VERSIONS:
             if version in versions:
                 continue
+            if version == 5:
+                violations = audit_input_limits(db)
+                if violations:
+                    raise ValueError('Input limits exceeded; migration aborted: ' + json.dumps(violations))
             engine = "postgres" if is_postgres(target) else "sqlite"
             sql = Path(__file__).with_name("migrations").joinpath(f"{version:03}_{engine}.sql").read_text()
-            for statement in sql.split(";"):
-                if statement.strip():
-                    db.execute(statement)
+            execute_migration(db, target, sql)
             db.execute("INSERT INTO schema_migrations (version) VALUES (?)", (version,))
-        db.execute("SELECT id, username FROM users LIMIT 0")
-        db.execute("SELECT id, user_id, name, board_json, revision FROM boards LIMIT 0")
-        db.execute("SELECT issuer, subject, user_id, email, display_name FROM google_identities LIMIT 0")
-        db.execute("SELECT state_hash, browser_binding_hash, nonce, code_verifier, expires_at FROM oauth_login_states LIMIT 0")
-        db.execute("SELECT board_id, user_id, joined_at FROM board_memberships LIMIT 0")
-        db.execute("SELECT id, board_id, email, token_hash, expires_at, revoked_at, accepted_by, accepted_at FROM board_invitations LIMIT 0")
+        verify_schema_contract(db)
         db.commit()
 
 
 def check_schema(target: Database) -> None:
     with connection(target) as db:
         versions = [row["version"] for row in db.execute("SELECT version FROM schema_migrations").fetchall()]
-        if sorted(versions) != list(SCHEMA_VERSIONS):
+        if not set(SCHEMA_VERSIONS).issubset(versions):
             raise RuntimeError("Run the database migration command before starting the app")
+        floor = db.execute('SELECT minimum_app_schema FROM schema_compatibility WHERE id = 1').fetchone()
+        if floor is None or floor['minimum_app_schema'] > max(SCHEMA_VERSIONS):
+            raise RuntimeError('Database requires a newer application release')
+        # Confirm the contract this release actually uses, even on a newer database.
+        verify_schema_contract(db)
 
 
 def initialize(path: Database, *, demo: bool = True) -> None:
@@ -119,14 +170,23 @@ def initialize(path: Database, *, demo: bool = True) -> None:
                     db.backup(destination)
             elif versioned:
                 versions = [row["version"] for row in db.execute("SELECT version FROM schema_migrations").fetchall()]
-                if sorted(versions) in ([1], [1, 2], [1, 2, 3]):
-                    suffix = {1: ".pre-oauth.db", 2: ".pre-multiple-boards.db", 3: ".pre-sharing.db"}[len(versions)]
+                if sorted(versions) in ([1], [1, 2], [1, 2, 3], [1, 2, 3, 4]):
+                    suffix = {1: ".pre-oauth.db", 2: ".pre-multiple-boards.db", 3: ".pre-sharing.db", 4: '.pre-safety.db'}[len(versions)]
                     backup = Path(str(path) + suffix)
                     if backup.exists():
                         raise RuntimeError("Upgrade backup already exists; migrate explicitly with a new backup path")
                     with sqlite3.connect(backup) as destination:
                         db.backup(destination)
-    migrate(path)
+    if not is_postgres(path) and Path(path).exists():
+        with connection(path) as db:
+            versioned = db.execute("SELECT name FROM sqlite_master WHERE name = 'schema_migrations'").fetchone()
+            versions = [r['version'] for r in db.execute('SELECT version FROM schema_migrations')] if versioned else []
+        if set(SCHEMA_VERSIONS).issubset(versions):
+            check_schema(path)
+        else:
+            migrate(path)
+    else:
+        migrate(path)
     if not demo:
         return
     seed = Board.model_validate_json(SEED_PATH.read_text(encoding="utf-8"))

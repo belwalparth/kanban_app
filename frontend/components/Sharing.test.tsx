@@ -74,6 +74,7 @@ it("validates an invitation before showing its name and waits for explicit accep
   expect(screen.queryByText("Project board")).not.toBeInTheDocument();
   expect(window.location.hash).toBe("");
   expect(sessionStorage.getItem("kanban.pendingInvitation")).toBe(token);
+  await waitFor(() => expect(inspectInvitation).toHaveBeenCalledWith(token));
   await act(async () => inspected({ board_id: 1, name: "Project board", status: "pending" }));
   expect(acceptInvitation).not.toHaveBeenCalled();
   await userEvent.click(screen.getByRole("button", { name: "Accept invitation" }));

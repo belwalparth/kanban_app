@@ -41,11 +41,11 @@ export function AuthGate() {
     return () => { active = false; window.removeEventListener("focus", checkSession); window.removeEventListener("hashchange", checkSession); };
   }, [attempt]);
 
-  async function handleSignOut() {
+  async function handleSignOut(everywhere = false) {
     setSigningOut(true);
     setError("");
     try {
-      await signOut();
+      await signOut(everywhere);
       sessionVersion.current += 1;
       setUser(null);
     } catch {
@@ -58,7 +58,7 @@ export function AuthGate() {
   if (checking) return <div className="session-check" role="status">Checking your session...</div>;
   if (user && invitation) return <>
     {error && <p className="auth-banner" role="alert">{error}</p>}
-    <InvitationLanding key={`${user.id}:${invitation}`} token={invitation} username={user.username} onSessionExpired={handleSessionExpired} onSignOut={handleSignOut}
+    <InvitationLanding key={`${user.id}:${invitation}`} token={invitation} username={user.username} onSessionExpired={handleSessionExpired} onSignOut={() => handleSignOut()}
       onDismiss={() => { clearInvitation(); setInvitation(null); }} onAccepted={id => {
         clearInvitation(); const url = new URL(window.location.href); url.searchParams.set("board", String(id));
         window.history.replaceState(null, "", url); setInvitation(null);
@@ -66,7 +66,7 @@ export function AuthGate() {
   </>;
   if (user) return <>
     {error && <p className="auth-banner" role="alert">{error}</p>}
-    <KanbanBoard key={user.id ?? user.username} username={user.username} onSignOut={handleSignOut} signingOut={signingOut} onSessionExpired={handleSessionExpired} />
+    <KanbanBoard key={user.id ?? user.username} username={user.username} onSignOut={() => handleSignOut()} onSignOutEverywhere={() => handleSignOut(true)} signingOut={signingOut} onSessionExpired={handleSessionExpired} />
   </>;
 
   return <>

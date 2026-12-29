@@ -1,6 +1,6 @@
 # Frontend instructions
 
-Read the root `Agents.md` and `docs/Plan.md` before changes. Follow the approved part of the plan. This describes the Part 20 frontend; update it as implementation changes.
+Read the root `Agents.md` and `docs/Plan.md` before changes. Follow the current seven-phase upgrade in the plan. Stop for approval after each phase. Historical Part 20 behavior below remains unless superseded here.
 
 ## Part 20 collaboration behavior
 
@@ -47,7 +47,7 @@ Read the root `Agents.md` and `docs/Plan.md` before changes. Follow the approved
 
 Five fixed column IDs: `backlog`, `todo`, `in-progress`, `review`, `done`. Display titles are editable. Cards have `id`, `title`, and `details`. Moves append to the destination; same-column drops do nothing.
 
-Sign-in options come from `/api/auth/config`: Google when configured, and `user` / `password` only in explicit local demo mode. Sessions use an eight-hour backend-signed cookie and an internal user ID. The workspace lists owned-board metadata, then loads only the selected board through `/api/boards/{id}`. Without a selection URL it opens the first board; invalid/foreign selections offer recovery without loading another board silently. Create selects the confirmed new board; rename uses the selected metadata revision. Board/AI saves apply canonical responses to that board only. Switches and management actions are locked during pending work or open drafts; browser Back/Forward waits instead of discarding edits. Logout/expiry/account changes unmount the workspace and all private board/chat state. No board JSON or chat history is stored in browser storage.
+Sign-in options come from `/api/auth/config`: Google when configured, and `user` / `password` only in explicit local demo mode. Sessions use an eight-hour signed cookie backed by a revocable database session. Legacy cookies require sign-in again. Sign out revokes the current session; Sign out everywhere revokes all of that user's sessions. The workspace lists owned-board metadata, then loads only the selected board through `/api/boards/{id}`. Without a selection URL it opens the first board; invalid/foreign selections offer recovery without loading another board silently. Create selects the confirmed new board; rename uses the selected metadata revision. Board/AI saves apply canonical responses to that board only. Switches and management actions are locked during pending work or open drafts; browser Back/Forward waits instead of discarding edits. Logout/expiry/account changes unmount the workspace and all private board/chat state. No board JSON or chat history is stored in browser storage.
 
 `ChatSidebar.tsx` now renders an on-demand native modal dialog, launched by **Board assistant** above the columns. It stays mounted to retain drafts/history on close, restores launcher focus, and supports Escape. All five columns fit on desktop; smaller screens wrap columns without horizontal scrolling. Do not restore the permanent sidebar or a fixed minimum board width.
 
@@ -59,13 +59,13 @@ Run from `frontend/`:
 
 - `npm ci`: install locked dependencies.
 - `npm run dev`: development server; requires Docker/FastAPI on port 8000 for auth API calls.
-- `npm run build`: production export to `out/`; start the container via root scripts to serve through FastAPI.
+- `npm run build`: production export to `out/`, then externalize inline Next hydration scripts with `scripts/finalize-export.mjs` for CSP `script-src 'self'`; start the container via root scripts to serve through FastAPI.
 - `npm run test:run`: single Vitest run; `npm test` starts watch mode.
 - `npm run typecheck`: TypeScript check.
 - `npm run lint`: ESLint CLI; Next.js no longer runs lint as part of its build.
 - `npm run test:e2e`: Playwright tests; requires a running app and installed Chromium/Chrome.
 
-Current validation and manual checks are in `docs/PART21_VALIDATION.md` and `docs/GOOGLE_SIGN_IN.md`; prior parts document earlier milestones. The collaboration frontend requires schema 4 and its matching backend, now deployed; real Google collaboration acceptance remains pending.
+Current validation and manual checks are in `docs/PART21_VALIDATION.md` and `docs/GOOGLE_SIGN_IN.md`; prior parts document earlier milestones. The hardening source requires schema 5 and its matching backend; its deployment is pending explicit approval. The last recorded production release uses schema 4; real Google collaboration acceptance remains pending.
 
 ## Change conventions
 
@@ -86,3 +86,11 @@ This version has breaking changes — APIs, conventions, and file structure may 
 This block is written and re-added by `next dev` — verify at `node_modules/next/dist/server/lib/generate-agent-files.js`. Removing it from a diff only re-creates the uncommitted change; committing it with your work keeps the tree clean.
 
 <!-- END:nextjs-agent-rules -->
+
+## Phase 1 safety contract
+
+Direct dependency versions match package-lock.json. Card titles: 200 characters; details: 20,000; column titles: 100; IDs: 128 (generated IDs stay below this bound). Native input maxLength uses UTF-16 code units; the API/database count Unicode code points. The browser can therefore be stricter for supplementary characters. No ID editor exists.
+
+CSP/security headers apply at FastAPI and Vercel CDN. Keep the export finalizer in every build path; never restore inline executable scripts or loosen script-src. UI event handlers remain React handlers. Backend sessions, rate limits and permissions are authoritative. New sign-out-everywhere action uses the same pending/error/private-state cleanup as ordinary sign-out.
+
+Routine tests make no provider calls. Serve `backend/tests/e2e_server.py` for a disposable browser run after building the export. PostgreSQL integration fixtures destroy only explicitly selected disposable test databases. See `docs/HARDENING_PHASE1.md` for baseline counts and current validation.

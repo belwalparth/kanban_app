@@ -1,5 +1,6 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
+import { MAX_COLUMN_TITLE } from "@/lib/limits";
 
 export function ColumnTitle({ title, disabled, onRename, columnId, onEditingChange }: {
   title: string; disabled: boolean; onRename: (title: string) => Promise<boolean>;
@@ -21,7 +22,7 @@ export function ColumnTitle({ title, disabled, onRename, columnId, onEditingChan
     else setError("Column name was not saved. Press Enter to retry or Escape to cancel.");
   }
   return <div className="column-name">
-    <input aria-label={`Rename ${title}`} value={draft ?? title} disabled={disabled} aria-invalid={!!error}
+    <input aria-label={`Rename ${title}`} maxLength={MAX_COLUMN_TITLE} value={draft ?? title} disabled={disabled} aria-invalid={!!error}
       onChange={(event) => { setDraft(event.target.value); onEditingChange(columnId, true); setError(""); }} onBlur={() => { void commit(); }}
       onKeyDown={(event) => {
         if (event.key === "Enter") { event.preventDefault(); void commit(true); }

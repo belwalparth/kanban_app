@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { BoardApiError, loadBoard, saveBoard, type BoardState } from "./board-api";
+import { BoardApiError, rateLimitMessage, loadBoard, saveBoard, type BoardState } from "./board-api";
 import type { Column } from "./board";
 import { sendChat, type ChatMessage, type ChatResult } from "./chat-api";
 
@@ -148,6 +148,7 @@ export function useBoard(onSessionExpired: (() => void) | undefined, boardId: nu
           return { error: "This board changed elsewhere. Reload the board before sending again." };
         }
       }
+      if (status === 429 && failure instanceof BoardApiError) return { error: rateLimitMessage(failure) };
       if (![413, 422, 502, 503, 504].includes(status)) {
         setBlocked(true);
         setError("Couldn't confirm the AI result. Reload the board and review it before sending again.");

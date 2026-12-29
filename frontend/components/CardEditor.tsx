@@ -2,6 +2,7 @@
 
 import { useLayoutEffect, useRef, useState, type FormEvent } from "react";
 import type { Card, Column } from "@/lib/board";
+import { MAX_CARD_TITLE, MAX_CARD_DETAILS } from "@/lib/limits";
 
 type CardEditorProps = {
   card?: Card;
@@ -49,9 +50,9 @@ export function CardEditor({ card, columnId, columns, onSave, onClose, pending =
           <button type="button" className="icon-button" onClick={onClose} disabled={pending} aria-label="Close card editor">&times;</button>
         </div>
         <label htmlFor="card-title">Title</label>
-        <input ref={titleRef} id="card-title" disabled={pending} required value={title} onChange={(event) => setTitle(event.target.value)} placeholder="What needs to get done?" />
+        <input ref={titleRef} id="card-title" maxLength={MAX_CARD_TITLE} disabled={pending} required value={title} onChange={(event) => setTitle(event.target.value)} placeholder="What needs to get done?" />
         <label htmlFor="card-details">Details</label>
-        <textarea id="card-details" disabled={pending} rows={4} value={details} onChange={(event) => setDetails(event.target.value)} placeholder="Add a little context..." />
+        <textarea id="card-details" maxLength={MAX_CARD_DETAILS} disabled={pending} rows={4} value={details} onChange={(event) => setDetails(event.target.value)} placeholder="Add a little context..." />
         <label htmlFor="card-column">Column</label>
         <select id="card-column" disabled={pending} value={destination} onChange={(event) => setDestination(event.target.value)}>
           {columns.map((column) => <option key={column.id} value={column.id}>{column.title}</option>)}

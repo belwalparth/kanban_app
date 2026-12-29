@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type FormEvent } from "react";
-import { BoardApiError } from "@/lib/board-api";
+import { BoardApiError, rateLimitMessage } from "@/lib/board-api";
 import { createInvitation, listInvitations, listMembers, removeMember, revokeInvitation, type Invitation, type Member } from "@/lib/sharing-api";
 
 export function ShareDialog({ boardId, name, onClose, onSessionExpired, onAccessLost }: {
@@ -29,6 +29,7 @@ export function ShareDialog({ boardId, name, onClose, onSessionExpired, onAccess
   const failure = useCallback((error: unknown) => {
     if (error instanceof BoardApiError && error.status === 401) onSessionExpired?.();
     else if (error instanceof BoardApiError && [403, 404].includes(error.status)) onAccessLost(boardId);
+    if (error instanceof BoardApiError && error.status === 429) { setError(rateLimitMessage(error)); return; }
     setError(error instanceof BoardApiError && error.status === 409
       ? "This email already has access or a pending invitation. Revoke the old invitation before creating a replacement."
       : error instanceof BoardApiError && error.status === 422 ? "Enter a valid email address."

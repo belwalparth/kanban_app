@@ -411,3 +411,17 @@ Completed locally 2026-11-23. Owner sharing dialog, invitation sign-in/acceptanc
 Success: the deployed app supports multiple invited collaborators per board while preserving private boards, owner control, durable shared state, and safe concurrent edits.
 
 Released 2026-11-23 with real-account acceptance pending. Backed up production, restored and rehearsed schema 4, and verified original identities and all six board fingerprints before promotion. Preview sharing, permissions, conflicts, live AI, member removal during a pending live AI request and redeployment persistence passed 93 HTTP checks using four explicitly synthetic identities. Fresh checks: 321 backend tests (three skips), 88 frontend tests, 62 browser cases (six skips), lint/type checks and hosted static builds passed. Production migration/grants and coordinated promotion completed; 30 public release checks passed. No synthetic identities or sessions were created in production. The user can arrange three Google users; their invitation/sign-in/refresh/logout acceptance and follow-up production redeployment check remain pending, alongside Part 18's real-account acceptance. See `docs/PART21_VALIDATION.md`.
+
+## Hardening upgrade (2026-12-29)
+
+The seven-phase user task supersedes the historical MVP limitations and incomplete checklist status above. Existing content and pre-existing edits are preserved as historical planning context.
+
+1. Safety foundations: schema compatibility, migration parsing, input/rate/body limits, security headers, revocable sessions, dependency pins, CI and operational checks. Work on `hardening-phase-1`; see [phase report](HARDENING_PHASE1.md). Stop after verification and commit for user approval.
+2. Normalize columns/cards with repeatable, verified expand/contract backfill and typed atomic operations. Preserve JSON. User must choose maintenance window or dual write before cutover.
+3. Allocate cards to current board members; safe member names, filters and membership/ownership management.
+4. Append-only history and conflict-safe per-user undo/redo.
+5. Assistant typed operations with shared validation, previews and confirmation.
+6. Calm, compact accessible UI; present desktop/mobile wireframes for approval before coding.
+7. Full SQLite/PostgreSQL/browser/accessibility verification and release handover.
+
+Run all checks after each phase and stop for approval. Commit and push each phase with automatic deployments disabled for the phase branches. No preview/production migration or deployment without explicit approval. Optional features remain excluded.

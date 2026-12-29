@@ -2,12 +2,13 @@
 import argparse
 import os
 import sqlite3
+import json
 from pathlib import Path
 
 import psycopg
 
 from app.database import (GOOGLE_ISSUER, begin_write, board_value, connection,
-                          decode_board, is_postgres, migrate)
+                          decode_board, is_postgres, migrate, audit_input_limits)
 
 
 def backup_sqlite(source: Path, backup: Path) -> None:
@@ -56,6 +57,8 @@ def main():
     setup = commands.add_parser("migrate")
     setup.add_argument("--sqlite", type=Path, help="Local path; otherwise use DATABASE_MIGRATION_URL")
     setup.add_argument("--backup", type=Path, help="Required before migrating an existing SQLite database")
+    audit = commands.add_parser('audit-limits', help='Read-only: report oversized fields without their contents')
+    audit.add_argument('--sqlite', type=Path)
     transfer = commands.add_parser("import-demo")
     transfer.add_argument("--source", required=True, type=Path)
     transfer.add_argument("--backup", required=True, type=Path)
@@ -71,7 +74,14 @@ def main():
     if not args.sqlite and not is_postgres(target):
         parser.error("DATABASE_MIGRATION_URL must be a PostgreSQL URL")
     try:
-        if args.command == "migrate":
+        if args.command == 'audit-limits':
+            with connection(target) as db:
+                violations = audit_input_limits(db)
+            print(json.dumps({'violations': violations, 'count': len(violations)}))
+            if violations:
+                parser.exit(1, 'Resolve oversized fields before migration; no data was changed.\n')
+            return
+        elif args.command == "migrate":
             if args.sqlite and args.sqlite.exists():
                 if not args.backup:
                     raise ValueError("Existing SQLite requires --backup before migration")

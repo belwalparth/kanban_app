@@ -13,9 +13,10 @@ function writeBoardURL(id: number, replace = false) {
   window.history[replace ? "replaceState" : "pushState"](null, "", url);
 }
 
-export function KanbanBoard({ username, onSignOut, signingOut = false, onSessionExpired }: {
+export function KanbanBoard({ username, onSignOut, onSignOutEverywhere, signingOut = false, onSessionExpired }: {
   username?: string;
   onSignOut?: () => void;
+  onSignOutEverywhere?: () => void;
   signingOut?: boolean;
   onSessionExpired?: () => void;
 }) {
@@ -161,6 +162,7 @@ export function KanbanBoard({ username, onSignOut, signingOut = false, onSession
       <div className="wordmark"><span className="brand-mark" aria-hidden="true"><i /><i /><i /></span>Kanban<span className="wordmark-divider" /> <span className="workspace-name">My workspace</span></div>
       <div className="workspace-actions"><span className="workspace-badge"><span aria-hidden="true" />{username ?? "Demo workspace"}</span>
         {onSignOut && <button type="button" className="quiet-button" onClick={onSignOut} disabled={signingOut || locks.request || locks.management}>{signingOut ? "Signing out..." : "Sign out"}</button>}
+        {onSignOutEverywhere && <button type="button" className="quiet-button" onClick={onSignOutEverywhere} disabled={signingOut || locks.request || locks.management}>Sign out everywhere</button>}
       </div>
     </header>
     <div className="workspace-content"><div className="board-shell">

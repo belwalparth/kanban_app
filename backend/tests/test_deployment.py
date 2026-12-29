@@ -35,7 +35,11 @@ def test_oversize_board_rejected_without_echoing_its_content(client):
     signed_in(client)
     original = client.get("/api/board").json()
     submitted = client.get("/api/board").json()
-    submitted["board"]["columns"][0]["cards"][0]["details"] = "private-content" * (MAX_BOARD_BYTES // 14 + 1)
+    # Every field is valid individually; the aggregate must still enforce the board cap.
+    submitted["board"]["columns"][0]["cards"] = [
+        {'id': f'large-{i}', 'title': 'Valid title', 'details': 'private-content' * 1300}
+        for i in range(MAX_BOARD_BYTES // 19500 + 1)
+    ]
     response = client.put("/api/board", json=submitted)
     assert response.status_code == 422
     assert "1 MB size limit" in response.text
@@ -93,6 +97,15 @@ def test_cloud_startup_does_not_initialize_or_seed_storage(monkeypatch, tmp_path
         pytest.fail("Cloud startup must not initialize or seed storage")
     monkeypatch.setattr(main, "initialize", forbid)
     monkeypatch.setattr(main, "check_schema", lambda target: checks.append(target))
+    # This test checks startup configuration; database reachability has separate coverage.
+    from contextlib import contextmanager
+    @contextmanager
+    def reachable(*args, **kwargs):
+        class Database:
+            def execute(self, *args): return self
+            def fetchone(self): return None
+        yield Database()
+    monkeypatch.setattr(main, 'connection', reachable)
     with TestClient(create_app(tmp_path, database_url="postgresql://preview-test", session_secret="x" * 32,
                                allow_demo_login=False), base_url="https://preview.example") as preview:
         assert preview.get("/api/health").status_code == 200

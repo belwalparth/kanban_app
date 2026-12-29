@@ -3,7 +3,13 @@ import type { Column } from "./board";
 export type BoardState = { revision: number; board: { columns: Column[] } };
 export type BoardSummary = { id: number; name: string; revision: number; role?: "owner" | "member" };
 export class BoardApiError extends Error {
-  constructor(public status: number) { super("Board request failed"); }
+  constructor(public status: number, public retryAfter?: string | null) { super("Board request failed"); }
+}
+export function rateLimitMessage(error: BoardApiError) {
+  const seconds = Number(error.retryAfter);
+  return Number.isFinite(seconds) && seconds > 0
+    ? `Too many requests. Try again in ${Math.ceil(seconds)} seconds.`
+    : "Too many requests. Wait a minute and try again.";
 }
 export async function listBoards(): Promise<BoardSummary[]> {
   const response = await fetch("/api/boards", { credentials: "same-origin", cache: "no-store" });

@@ -12,9 +12,9 @@ from fastapi import HTTPException, Request
 from fastapi.testclient import TestClient
 from itsdangerous import TimestampSigner
 
-from app.auth import SESSION_COOKIE
+from app.auth import create_session, SESSION_COOKIE
 from app.boards import read_board, resolve_board_id, update_board
-from app.database import (GOOGLE_ISSUER, board_value, check_schema, connection,
+from app.database import (SCHEMA_VERSIONS, GOOGLE_ISSUER, board_value, check_schema, connection,
                           initialize, is_postgres, migrate, provision_google_user)
 from app.main import create_app
 from app.manage_db import import_demo
@@ -35,7 +35,7 @@ def test_migration_repeatable_without_demo_seed(store):
     check_schema(store)
     assert count(store, "users") == count(store, "boards") == 0
     with connection(store) as db:
-        assert sorted(row["version"] for row in db.execute("SELECT version FROM schema_migrations").fetchall()) == [1, 2, 3, 4]
+        assert sorted(row["version"] for row in db.execute("SELECT version FROM schema_migrations").fetchall()) == list(SCHEMA_VERSIONS)
 
 
 def test_identity_profile_and_email_are_not_ownership(store):
@@ -120,8 +120,8 @@ def test_concurrent_revision_updates_and_reconnect(store):
     assert read_board(user, store) == winner
 
 
-def cookie(user, **overrides):
-    payload = {"user_id": user.id, "expires_at": int(time.time()) + 3600, **overrides}
+def cookie(user, store, **overrides):
+    payload = {**create_session(store, user.id), **overrides}
     return TimestampSigner("identity-test-secret").sign(b64encode(json.dumps(payload).encode())).decode()
 
 
@@ -130,7 +130,7 @@ def test_internal_id_sessions_isolate_users_and_survive_new_app(store, tmp_path)
     options = {"database_url": store} if is_postgres(store) else {"database_path": store}
     for user, label in [(first, "First private"), (second, "Second private")]:
         with TestClient(create_app(tmp_path, session_secret="identity-test-secret", allow_demo_login=False, **options), headers={"Origin": "http://testserver"}) as client:
-            client.cookies.set(SESSION_COOKIE, cookie(user))
+            client.cookies.set(SESSION_COOKIE, cookie(user, store))
             state = client.get("/api/board").json()
             state["board"]["columns"][0]["title"] = label
             assert client.put("/api/board", json=state).status_code == 200
@@ -138,9 +138,9 @@ def test_internal_id_sessions_isolate_users_and_survive_new_app(store, tmp_path)
     assert read_board(second, store).board.columns[0].title == "Second private"
     with TestClient(create_app(tmp_path, session_secret="identity-test-secret", allow_demo_login=False, **options), headers={"Origin": "http://testserver"}) as client:
         assert client.post("/api/auth/login", json={"username": "user", "password": "password"}).status_code == 403
-        client.cookies.set(SESSION_COOKIE, cookie(first))
+        client.cookies.set(SESSION_COOKIE, cookie(first, store))
         assert client.get("/api/board").json()["board"]["columns"][0]["title"] == "First private"
-        client.cookies.set(SESSION_COOKIE, cookie(first, expires_at=0))
+        client.cookies.set(SESSION_COOKIE, cookie(first, store, expires_at=0))
         assert client.get("/api/board").status_code == 401
         assert client.post("/api/chat", json={"revision": 1, "message": "hello"}).status_code == 401
 
@@ -298,7 +298,7 @@ def test_version_one_sqlite_upgrade_backs_up_board_and_preserves_revision(tmp_pa
         assert db.execute("SELECT name FROM sqlite_master WHERE name = 'oauth_login_states'").fetchone() is None
     with connection(target) as db:
         assert dict(db.execute("SELECT board_json, revision FROM boards").fetchone()) == before
-        assert sorted(row["version"] for row in db.execute("SELECT version FROM schema_migrations")) == [1, 2, 3, 4]
+        assert sorted(row["version"] for row in db.execute("SELECT version FROM schema_migrations")) == list(SCHEMA_VERSIONS)
     initialize(target, demo=False)
     with connection(target) as db:
         assert dict(db.execute("SELECT board_json, revision FROM boards").fetchone()) == before
@@ -314,7 +314,7 @@ def test_https_preview_sessions_and_writes_survive_new_instances(store, tmp_path
     monkeypatch.setenv("GOOGLE_CLIENT_SECRET", "preview-secret")
     secret = "preview-session-secret-32-characters"
     user = google(store)
-    payload = {"user_id": user.id, "expires_at": int(time.time()) + 3600}
+    payload = create_session(store, user.id)
     (tmp_path / "index.html").write_text("Preview frontend", encoding="utf-8")
     options = {"database_url": store, "session_secret": secret, "allow_demo_login": False}
     preview_app = create_app(tmp_path, **options)

@@ -110,7 +110,12 @@ def test_code_flow_pkce_server_state_and_internal_session(google_app):
     assert data["token_body"]["redirect_uri"] == params["redirect_uri"]
     assert BINDING_COOKIE not in client.cookies
     payload = json.loads(b64decode(client.cookies.get(SESSION_COOKIE).split(".")[0]))
-    assert set(payload) == {"user_id", "expires_at"}
+    assert set(payload) == {"user_id", "expires_at", "session_id"}
+    with connection(path) as db:
+        session = db.execute('SELECT * FROM user_sessions WHERE token_hash = ?',
+                             (hash_login_value(payload['session_id']),)).fetchone()
+        assert session['user_id'] == payload['user_id']
+        assert session['expires_at'] == payload['expires_at']
     assert int(time.time()) + 28700 < payload["expires_at"] <= int(time.time()) + 28800
     assert client.get("/api/auth/session").json() == {"username": "Google Person", "id": payload["user_id"]}
     assert client.get("/api/board").status_code == 200
@@ -307,6 +312,8 @@ def test_two_google_sessions_cannot_ai_edit_each_others_board(google_app):
     first_board = client.get("/api/board").json()
     first_board["board"]["columns"][0]["title"] = "First secret"
     first_board = client.put("/api/board", json=first_board).json()
+    # Model an independent browser: account switching in the same session now revokes it.
+    client.cookies.clear()
     data["subject"] = "second-subject"
     params = start(client, data)
     assert finish(client, params).headers["location"] == "/"

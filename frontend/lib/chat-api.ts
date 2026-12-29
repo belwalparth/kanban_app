@@ -11,6 +11,6 @@ export async function sendChat(revision: number, message: string, history: ChatM
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ revision, message, history: history.slice(-20) }),
   });
-  if (!response.ok) throw new BoardApiError(response.status);
+  if (!response.ok) throw new BoardApiError(response.status, response.headers.get("Retry-After"));
   return response.json();
 }

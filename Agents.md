@@ -1,53 +1,37 @@
-# The Project Management MVP web app
+# Project Management App
 
-## Business Requirements
+Read `frontend/AGENTS.md`, `README.md`, and `docs/Plan.md` before changes. Planning and execution documents belong in `docs/`.
 
-This project is building a Project Management App. Key features:
-- A user can sign in
-- When signed in, the user sees a Kanban board representing their project
-- The Kanban board has fixed columns that can be renamed
-- The cards on the Kanban board can be moved with drag and drop, and edited
-- There is an AI chat feature in a sidebar; the AI is able to create / edit / move one or more cards
+## Current architecture
 
-## Limitations
+- Next.js static export with React and TypeScript, served by Python FastAPI at `/`.
+- SQLite locally in Docker; PostgreSQL (Neon pooled runtime connection) on Vercel. Use uv for Python.
+- Google OAuth in cloud environments. Hardcoded `user` / `password` only in explicit local demo mode.
+- Multiple named boards per user, five fixed column IDs with editable titles, and invited board members.
+- Cards can be created, edited, deleted and moved. Optional OpenRouter assistant; keep manual use independent of AI availability.
+- OpenRouter model is configured server-side with `OPENROUTER_MODEL`; current default is `nvidia/nemotron-3.5-super-vl:free`. Never expose keys in browser assets or logs.
+- Phase 1 hardening adds schema 5, revocable database sessions, rate limits and security controls. Source changes await release approval; production's last recorded schema is 4.
 
-For the MVP, there will only be a user sign in (hardcoded to 'user' and 'password') but the database will support multiple users for future.
+## Approved upgrade process
 
-For the MVP, there will only be 1 Kanban board per signed in user.
+The user's seven-phase hardening task supersedes the earlier single-board, local-only MVP limits. Work in order: safety; normalization; allocation; history and undo; assistant operations; UI redesign; verification and handover. Commit each phase separately, run all checks and stop for approval after each phase. Phase 2 onward remains pending Phase 1 approval. Optional features require approval.
 
-For the MVP, this will run locally (in a docker container)
+Never migrate or deploy preview or production without explicit approval. Use only disposable databases for destructive test fixtures. Exclude `hardening-phase-*` branches from automatic Vercel deployment before pushing. Preserve existing uncommitted work. Never print or commit secrets.
 
-## Technical Decisions
+## Standards
 
-- NextJS frontend
-- Python FastAPI backend, including serving the static NextJS site at /
-- Everything packaged into a Docker container
-- Use "uv" as the package manager for python in the Docker container
-- Use OpenRouter for the AI calls. An OPENROUTER_API_KEY is in .env in the project root
-- Use `recraft/recraft-v4.1-flash-v2:free` as the model
-- Use SQLLite local database for the database, creating a new db if it doesn't exist
-- Start and Stop server scripts for Mac, PC, Linux in scripts/
+1. Keep the implementation simple. No unnecessary abstraction, services or speculative features.
+2. Diagnose failures with evidence before fixing the cause. Do not delete or weaken tests to get a green run.
+3. Use supported libraries and idiomatic APIs. Pin frontend direct dependencies to the versions in the lockfile; upgrade deliberately.
+4. Keep SQLite and PostgreSQL working. Use expand/contract migrations and document compatibility and rollback.
+5. Keep README concise. No emojis.
 
-## Starting Point
+## Palette
 
-A working MVP of the frontend has been built and is already in frontend. This is not yet designed for the Docker setup. It's a pure frontend-only demo.
+- Navy `#032147`: text and headings.
+- Blue `#209dd7`: links and focus (adjust text presentation for AA contrast).
+- Purple `#753991`: primary actions.
+- Yellow `#ecad0a`: highlights only.
+- Gray `#888888`: legacy supporting color; do not use for small text on white because it fails AA contrast.
 
-## Color Scheme
-
-- Accent Yellow: `#ecad0a` - accent lines, highlights
-- Blue Primary: `#209dd7` - links, key sections
-- Purple Secondary: `#753991` - submit buttons, important actions
-- Dark Navy: `#032147` - main headings
-- Gray Text: `#888888` - supporting text, labels
-
-## Coding standards
-
-1. Use latest versions of libraries and idiomatic approaches as of today
-2. Keep it simple - NEVER over-engineer, ALWAYS simplify, NO unnecessary defensive programming. No extra features - focus on simplicity.
-3. Be concise. Keep README minimal. IMPORTANT: no emojis ever
-4. When hitting issues, always identify root cause before trying a fix. Do not guess. Prove with evidence, then fix the root cause.
-
-## Working documentation
-
-All documents for planning and executing this project will be in the docs/ directory.
-Please review the docs/PLAN.md document before proceeding.
+Local start/stop scripts are in `scripts/`. Current safety controls and release instructions are in `docs/HARDENING_PHASE1.md` and `docs/DATABASE_OPERATIONS.md`.

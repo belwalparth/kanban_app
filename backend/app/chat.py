@@ -9,6 +9,7 @@ from app.boards import BoardId, CurrentUser, DatabasePath, read_board, resolve_b
 from app.database import Database
 from app.models import Board, BoardState, StrictModel, User
 from app.openrouter import OpenRouterClient, OpenRouterError
+from app.safety import consume_rate
 
 router = APIRouter(tags=["chat"])
 ChatText = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=4000)]
@@ -62,6 +63,7 @@ def get_ai_client() -> OpenRouterClient:
 
 async def answer_chat(request: ChatRequest, user: User, path: Database, ai: OpenRouterClient,
                       board_id: int | None = None) -> ChatResponse:
+    await run_in_threadpool(consume_rate, path, 'ai', str(user.id))
     if board_id is None:
         board_id = await run_in_threadpool(resolve_board_id, user, path)
     snapshot = await run_in_threadpool(read_board, user, path, board_id)

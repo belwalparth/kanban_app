@@ -10,7 +10,7 @@ from fastapi.testclient import TestClient
 from itsdangerous import TimestampSigner
 
 from app import boards
-from app.auth import SESSION_COOKIE
+from app.auth import create_session, SESSION_COOKIE
 from app.database import connection
 from app.main import create_app
 
@@ -163,7 +163,7 @@ def test_users_can_only_read_and_update_their_own_boards(authenticated):
         db.execute("INSERT INTO boards (user_id, board_json) VALUES (?, ?)", (other_id, json.dumps(second_board)))
 
     # Account management is out of scope; issue a signed test session for the seeded second user.
-    cookie = TimestampSigner("test-session-secret").sign(b64encode(json.dumps({"user_id": other_id, "expires_at": int(time.time()) + 3600}).encode())).decode()
+    cookie = TimestampSigner("test-session-secret").sign(b64encode(json.dumps(create_session(path, other_id)).encode())).decode()
     with TestClient(authenticated.app, headers={"Origin": "http://testserver"}) as other:
         other.cookies.set(SESSION_COOKIE, cookie)
         assert other.get("/api/board").json()["board"] == second_board

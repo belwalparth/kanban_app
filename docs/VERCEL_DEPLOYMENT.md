@@ -1,4 +1,10 @@
-# Vercel preview deployment (Part 14)
+# Vercel deployment
+
+Phase 1 source is prepared for schema 5 and is not deployed. Explicit approval is required for every preview/production migration or deployment. `hardening-phase-*` branches are excluded from automatic Git deployments in backend/vercel.json. Do not merge or promote a phase branch as part of a GitHub push.
+
+CSP, nosniff, referrer and frame headers are set for all CDN routes and FastAPI responses. `npm run build` externalizes inline Next hydration scripts; keep its finalizer in Docker and Vercel builds. The static export uses script-src 'self', without unsafe-inline or unsafe-eval for scripts. Runtime request IDs/logging cover function requests; CDN-only static responses bypass Python and use platform request tracing. Verify CDN headers after an approved preview deployment.
+
+The historical setup below remains applicable. The release sequence is backup, audit, rehearse, approved migration, approved preview, verify, approved promotion and a tested compatible rollback target. See [database operations](DATABASE_OPERATIONS.md) and [phase report](HARDENING_PHASE1.md).
 
 Use one Vercel FastAPI project, with `backend/` as Root Directory, to serve the Next.js static export and same-origin API. Local Docker/SQLite remains available and is independent of cloud storage. This procedure does not import local boards.
 
@@ -40,7 +46,7 @@ Before the first deployment, set the direct preview migration URL securely in th
 uv run --locked python -m app.manage_db migrate
 ```
 
-The current source requires schema versions 1-4, applied transactionally without demo seeding. Production was upgraded to schema 4 on 2026-11-23 after backup/restore/migration rehearsal and hosted preview verification; see [Part 21 validation](PART21_VALIDATION.md). Coordinate future schema changes with matching application releases before pushing to an automatically deployed branch. Parts 16-18 releases reject schema 4; see [database operations](DATABASE_OPERATIONS.md) for compatibility. The build hook never runs migrations; do not add them to ordinary preview builds or function startup.
+The current source requires schema versions 1-5, applied transactionally without demo seeding. Production was upgraded to schema 4 on 2026-11-23 after backup/restore/migration rehearsal and hosted preview verification; see [Part 21 validation](PART21_VALIDATION.md). Coordinate schema changes with matching application releases; pushes to hardening-phase-* branches do not authorize a deployment. Parts 16-18 releases reject schema 4; see [database operations](DATABASE_OPERATIONS.md) for compatibility. The build hook never runs migrations; do not add them to ordinary preview builds or function startup.
 
 `backend/build_frontend.py` installs locked frontend dependencies, including build-time dev tools, builds the static export, and replaces only the generated `backend/app/static/` directory. It removes application credentials from the frontend subprocess environment. Vercel installs backend Python dependencies from `pyproject.toml`/`uv.lock`; `UV_NO_DEV=1` excludes the Python test group. `tool.vercel.entrypoint` resolves to `app.main:app`.
 

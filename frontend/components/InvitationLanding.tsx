@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { BoardApiError } from "@/lib/board-api";
+import { BoardApiError, rateLimitMessage } from "@/lib/board-api";
 import { acceptInvitation, inspectInvitation, type InvitationPreview } from "@/lib/sharing-api";
 
 export function InvitationLanding({ token, username, onAccepted, onDismiss, onSignOut, onSessionExpired }: {
@@ -17,6 +17,7 @@ export function InvitationLanding({ token, username, onAccepted, onDismiss, onSi
   const locked = useRef(false);
   const failure = useCallback((error: unknown) => {
     if (error instanceof BoardApiError && error.status === 401) onSessionExpired();
+    if (error instanceof BoardApiError && error.status === 429) { setError(rateLimitMessage(error)); return; }
     setError(error instanceof BoardApiError && error.status === 403
       ? "Sign in with the Google account this invitation was sent to. If this is the right account, sign in again to verify its email."
       : error instanceof BoardApiError && [404, 409, 422].includes(error.status)

@@ -1,47 +1,56 @@
 # Database operations
 
-Production was upgraded to schema 4 on 2026-11-23 after a private backup and restored-copy migration rehearsal: memberships, invitations and a Google verified-email flag. The current source requires versions 1-4. Sharing-table DML and sequence usage were matched to existing board-DML roles and verified. Parts 16-18 code rejects schema 4; use a schema-4-compatible release for application rollback. Existing boards stay private. Existing identities default to unverified email until a fresh Google sign-in. Local startup backs up schema 3 to `<DATABASE_PATH>.pre-sharing.db` once. See [sharing contract](SHARING_API.md) and [release evidence](PART21_VALIDATION.md).
+Phase 1 source requires migrations 1-5. The last recorded hosted release uses schema 4; no preview/production migration or deployment was performed for this phase. Historical release evidence remains in PART12 through PART21 validation documents.
 
-Run from `backend/` with Python 3.14 and `uv`, or inside the app container using `python -m app.manage_db`. Psycopg 3.3.9 is locked with its binary wheel; current Python 3.14 support was verified against [official installation guidance](https://www.psycopg.org/psycopg3/docs/basic/install.html) and [release notes](https://www.psycopg.org/psycopg3/docs/news.html) on 2026-11-18.
+## Connections and permissions
 
-## Schema setup
+Runtime uses Neon's pooled TLS `DATABASE_URL`. Operator commands use the schema-owner direct `DATABASE_MIGRATION_URL`, supplied privately in the environment. Never load either into frontend code or log its value. Runtime needs DML on users, boards, google_identities, oauth_login_states, board_memberships, board_invitations, user_sessions and rate_limits; SELECT on schema_migrations/schema_compatibility; and sequence usage where applicable. The input-limit trigger executes the PostgreSQL validation function. Do not grant runtime schema ownership. Health now queries users; verify runtime SELECT permission.
 
-Use a new, empty PostgreSQL database for each preview/production environment. Supply the direct URL through the server environment as `DATABASE_MIGRATION_URL`; keep credentials out of shell arguments and repository files. Stop application traffic before migrations and imports. Back up an existing PostgreSQL destination with your provider snapshot or `pg_dump` before changing it. Runtime uses the separate pooled `DATABASE_URL`.
+SQLite remains local. Commands below run from `backend/` with Python 3.14 and uv. Remote migrations and deployments require explicit user approval; never run destructive test fixtures on wanted data.
 
-```sh
-uv run --locked python -m app.manage_db migrate
-```
+## Input audit and migration
 
-Version 1 creates users, JSONB boards, and Google identities; version 2 adds one-time OAuth attempts. Version 3 adds board names and removes the one-board-per-owner constraint, preserving existing IDs, JSON, revisions, identities, and OAuth state. Version 4 adds sharing as described above. The command applies missing migrations transactionally; repeating it preserves data. Concurrent PostgreSQL migrations serialize through an advisory lock. Failed migration statements roll back schema changes and version records. PostgreSQL startup never migrates or seeds demo records. Grant the runtime role SELECT/INSERT/UPDATE/DELETE on these tables and sequence usage; run migrations under the schema owner.
+Schema 5 adds sessions, rate counters, compatibility metadata and database triggers for JSON field limits. Limits count Unicode code points: card title 200, details 20,000, column title 100, card ID 128. Board JSON remains unchanged. Pydantic and UI enforce matching caps (browser maxLength counts UTF-16 units, so can be stricter). Existing values are never truncated.
 
-Back up and rehearse the upgrade before applying version 3 to hosted data. Stop writes, migrate explicitly, then start the matching backend. Keep frontend/backend releases coordinated. Code from Parts 12-15 rejects schema 3 and assumes one board per owner, so reverting only the application is unsafe; use a schema-compatible release or deliberately restore a backup with traffic stopped. Do not discard additional boards to satisfy the old unique constraint. Production was backed up, rehearsed, and upgraded to version 3 on 2026-11-22; see [Part 18 validation](PART18_VALIDATION.md).
-
-Local SQLite remains supported. Before an explicit migration of an existing file, create a consistent backup with SQLite's backup API:
+Run the read-only audit before a migration, with the direct operator URL securely configured:
 
 ```sh
-uv run --locked python -m app.manage_db migrate --sqlite /data/kanban.db --backup /data/kanban-before-google.db
+uv run --frozen python -m app.manage_db audit-limits
 ```
 
-For a new file omit `--backup`. The command refuses an existing backup path. Local startup automatically backs up a legacy schema to `<DATABASE_PATH>.pre-google.db`, version 1 to `<DATABASE_PATH>.pre-oauth.db`, or version 2 to `<DATABASE_PATH>.pre-multiple-boards.db` before upgrading. Preserve these files outside deployment assets. Existing board JSON, user IDs, and revisions remain intact. Later starts do not repeat the migration or backup.
+For SQLite add `--sqlite /data/kanban.db`. The report contains board ID, column/card array indexes, field name, observed length and maximum; no board text, email or token. Exit 1 means oversized rows need an explicit user-approved edit/export/recovery plan. Migration 5 runs the same audit under the migration transaction and aborts on any violation, preserving all data and version records. The Phase 1 read-only production audit found no violations across 9 boards; preview auditing remains pending because its local database URL was not configured. Re-audit at release time.
 
-Local Compose defaults to `APP_ENV=local` and `ALLOW_DEMO_LOGIN=true`; root `.env` can disable demo login. Outside Compose, demo login defaults to disabled. Cloud modes reject demo login and require PostgreSQL, HTTPS, Google client settings, and a configured session secret. `DATABASE_URL` never falls back to SQLite when unavailable. See [Google sign-in](GOOGLE_SIGN_IN.md) for cookies, CSRF, and settings.
-
-## Deliberate demo-board import
-
-The default production database starts empty. Every newly verified Google identity receives a separate seed board. No sign-in claims the local demo board, and email never selects ownership. Google issuer/subject validation must finish before calling the internal provisioning function; no public provisioning endpoint exists in Part 12.
-
-After the intended Google account has signed in successfully, identify its exact verified `sub` and the chosen destination board ID using an operator connection or the owner's `GET /api/boards` metadata. Select the source demo user's exact board ID as well. Both IDs are required; no import guesses among multiple boards. Set the direct destination `DATABASE_MIGRATION_URL`. Stop the destination app and discard existing browser sessions before replacement: importing preserves the source revision, which may reuse a revision cached by a browser. Source and destination must differ.
+With approval, stop traffic, back up and rehearse a restore into a separate empty database, then migrate:
 
 ```sh
-uv run --locked python -m app.manage_db import-demo --source /data/kanban.db --backup /data/demo-import-backup.db --source-board-id SOURCE_BOARD_ID --subject VERIFIED_GOOGLE_SUB --board-id DESTINATION_BOARD_ID --replace
+uv run --frozen python -m app.manage_db migrate
+uv run --frozen python -m app.manage_db migrate --sqlite /data/kanban.db --backup /data/kanban-before-safety.db
 ```
 
-The command creates a consistent, new source backup, verifies the selected source belongs to the demo user, and requires the destination board to belong to the selected verified Google identity. Existing destination replacement requires `--replace`. Create an additional empty destination board first if the original should remain untouched. The failed attempt leaves its backup available; use a different new backup filename when rerunning. Import the selected JSON/revision in one transaction while preserving its destination ID/name and all other boards. The command never creates or merges identities by email. Use `--sqlite /path/to/disposable-target.db` to rehearse locally. Back up the destination separately before replacement.
+For a new SQLite file omit --backup. Existing-file operator migrations require a new backup filename; the SQLite backup API includes committed WAL. Local startup creates a one-time `.pre-safety.db` before upgrading schema 4; historical versions have their own named backups. Preserve backups privately outside source/assets. A failed audit can leave its backup present; resolve data deliberately and use the explicit migration command with a fresh backup path.
 
-To roll back an import, stop traffic and restore the destination backup/snapshot. Keep the source and backups private; do not add them to frontend assets or Git. This release's SQLite schema changes are additive, so the old local application can still read users/boards; old username-based sessions intentionally stop working with the new version and require sign-in again.
+All missing migrations and ledger entries run in one transaction. SQLite complete_statement handles quoted semicolons and trigger bodies without executescript's implicit commit. Psycopg sends complete SQL scripts without binding/preparation so PostgreSQL parses function bodies. Migration runners reject unknown future versions; use their matching runner. Serving PostgreSQL startup only checks the schema and never migrates it.
 
-## Integration checks
+## Expand/contract and rollback
 
-Routine `uv run --locked pytest -q` exercises SQLite and skips PostgreSQL when `TEST_DATABASE_URL` is unset. For both engines, set `TEST_DATABASE_URL` to a dedicated disposable PostgreSQL database, then run the same command. The integration fixture drops and recreates its `public` schema for every PostgreSQL case. It never reads `DATABASE_URL` for test selection. Never point `TEST_DATABASE_URL` at preview, production, or any database containing wanted data.
+`check_schema` requires all versions used by the application, accepts additional versions, and verifies required table/column contracts. `schema_compatibility(id=1, minimum_app_schema)` declares the oldest compatible application schema. Missing required migrations or a higher minimum fail startup. Migration 5 sets the floor to 5. Future expand migrations preserve that floor while older compatible code is supported. Contract releases that remove/rename required objects or change semantics must raise the floor in the same migration.
 
-The tests cover repeatable setup, legacy migration/backup, rollback, identity/board uniqueness, concurrent first sign-ins, profile changes, matching emails on distinct subjects, internal-ID sessions, owner isolation, stale writes, AI/manual conflicts, reconnects/app recreation, and explicit import. Hosted Neon/Vercel deployment and redeployment checks remain Parts 14-15.
+Expand first: add objects while preserving existing reads/writes, rehearse backfill/verification, then deploy compatible code. Only contract after every writer/reader is switched and rollback retention has elapsed, with separate approval. Do not drop board_json in Phase 2. Its cutover still requires the user's choice of maintenance window or dual write.
+
+This compatibility check cannot make pre-Phase-1 binaries forward compatible: their exact-list check rejects schema 5. Schema 5 also changes session semantics; rolling back to cookie-only auth would discard revocation guarantees. Keep a tested schema-5-compatible rollback target or use a forward fix. A database restore is a separate approved recovery operation with traffic stopped, preserving a snapshot of the latest data; restoring an old backup loses later writes.
+
+First deployment requires fresh sign-in because legacy cookie-only sessions have no server record. Existing board IDs, JSON, revisions, identities, memberships and invitations stay intact. Keep SESSION_SECRET stable; session rotation remains a deliberate sign-out action.
+
+## Deliberate demo import
+
+Import never merges identities by email. Identify the source demo board and an existing destination board owned by the verified Google subject. Stop writes and discard browser sessions before replacement, because revisions are imported too. Back up the destination separately. The command backs up the source and requires explicit replacement:
+
+```sh
+uv run --frozen python -m app.manage_db import-demo --source /data/kanban.db --backup /data/demo-import.db --source-board-id SOURCE_BOARD_ID --subject VERIFIED_GOOGLE_SUB --board-id DESTINATION_BOARD_ID --replace
+```
+
+Add --sqlite /path/to/disposable-target.db to rehearse locally. Source, backup and destination must differ. Other boards remain unchanged. Restore only with an approved recovery plan.
+
+## Disposable tests
+
+`uv run --frozen pytest -q` runs SQLite tests and skips PostgreSQL unless TEST_DATABASE_URL is set. Set that variable only to an empty disposable PostgreSQL database: the fixture drops public CASCADE for every PostgreSQL case. It never selects DATABASE_URL. CI supplies PostgreSQL 18 independently of any hosted credentials and tests repeatable/failed migrations, constraints, sessions, abuse limits and concurrent writes. See [Phase 1 evidence](HARDENING_PHASE1.md).
