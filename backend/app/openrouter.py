@@ -1,5 +1,6 @@
 import asyncio
 import os
+import json
 
 import httpx2 as httpx
 
@@ -7,6 +8,7 @@ DEFAULT_MODEL = "nvidia/nemotron-3.5-super-vl:free"
 API_URL = "https://openrouter.ai/api/v1/chat/completions"
 TIMEOUT_SECONDS = 30.0
 TOTAL_TIMEOUT_SECONDS = 40.0
+MAX_RESPONSE_BYTES = 1_000_000
 
 
 class OpenRouterError(Exception):
@@ -37,7 +39,13 @@ class OpenRouterClient:
         try:
             async with asyncio.timeout(TOTAL_TIMEOUT_SECONDS):
                 async with httpx.AsyncClient(timeout=TIMEOUT_SECONDS, transport=self.transport) as client:
-                    response = await client.post(API_URL, headers={"Authorization": f"Bearer {self.api_key}"}, json=payload)
+                    async with client.stream('POST', API_URL, headers={"Authorization": f"Bearer {self.api_key}"}, json=payload) as response:
+                        body = bytearray()
+                        if response.status_code == 200:
+                            async for chunk in response.aiter_bytes():
+                                if len(body) + len(chunk) > MAX_RESPONSE_BYTES:
+                                    raise OpenRouterError('OpenRouter response was too large.')
+                                body.extend(chunk)
         except (TimeoutError, httpx.TimeoutException):
             raise OpenRouterError("OpenRouter request timed out. Please try again later.", 504) from None
         except httpx.RequestError:
@@ -52,7 +60,7 @@ class OpenRouterClient:
         if response.status_code != 200:
             raise OpenRouterError(f"OpenRouter rejected the request (HTTP {response.status_code}).")
         try:
-            choice = response.json()["choices"][0]
+            choice = json.loads(body)["choices"][0]
             content = choice["message"]["content"]
         except (ValueError, KeyError, IndexError, TypeError):
             raise OpenRouterError("OpenRouter returned an invalid response.") from None

@@ -4,11 +4,11 @@ import { beforeEach, expect, it, vi } from "vitest";
 import { KanbanBoard } from "./KanbanBoard";
 import { AuthGate } from "./AuthGate";
 import { BoardApiError, loadBoard, saveBoard } from "@/lib/board-api";
-import { sendChat, type ChatResponse } from "@/lib/chat-api";
+import { sendChat, confirmChat, type ChatResponse } from "@/lib/chat-api";
 import { getAuthConfig, getSession, signIn, signOut } from "@/lib/auth";
 import { resetBoardServer, stored } from "@/test/board-server";
 
-vi.mock("@/lib/chat-api", () => ({ sendChat: vi.fn() }));
+vi.mock("@/lib/chat-api", () => ({ sendChat: vi.fn(), confirmChat: vi.fn() }));
 vi.mock("@/lib/auth", () => ({ getAuthConfig: vi.fn(), getSession: vi.fn(), signIn: vi.fn(), signOut: vi.fn() }));
 vi.mock("@/lib/board-api", async (original) => ({ ...await original<typeof import("@/lib/board-api")>(), listBoards: vi.fn(), createBoard: vi.fn(), renameBoard: vi.fn(), loadSequence: vi.fn(), loadBoard: vi.fn(), saveBoard: vi.fn(), applyOperations: vi.fn() }));
 vi.mock('@/lib/history-api', async original => ({ ...await original<typeof import('@/lib/history-api')>(), getUndoState: vi.fn() }));
@@ -44,16 +44,21 @@ it("sends trimmed messages with the current revision/history and renders text sa
   expect(saveBoard).not.toHaveBeenCalled();
 });
 
-it("applies combined AI changes immediately and uses its revision for the next manual save", async () => {
+it("applies reviewed AI changes only after confirmation and uses its revision for the next manual save", async () => {
   const next = structuredClone(stored);
   next.revision = 1;
   const card = next.board.columns[0].cards.shift()!;
   card.title = "AI edited card";
   next.board.columns[4].cards.push(card);
   next.board.columns[1].cards.push({ id: "ai-new", title: "AI new card", details: "Added by assistant" });
-  vi.mocked(sendChat).mockResolvedValue({ reply: "Created, edited, and moved.", updated: true, state: next });
+  vi.mocked(sendChat).mockResolvedValue({ reply: "Changes prepared.", updated: false, state: stored, confirmation_token: 'synthetic-confirmation', proposal: { revision: 0, operations: [], expires_in: 600, changes: [{ action: 'create_card', item: 'AI new card', destructive: false, fields: [{ name: 'Title', before: 'Not present', after: 'AI new card' }] }] } });
+  vi.mocked(confirmChat).mockResolvedValue({ reply: 'Reviewed changes applied.', updated: true, state: next });
   await show();
   submit("Create, edit, and move cards");
+  await screen.findByRole('heading', { name: 'Review proposed changes' });
+  expect(screen.queryByRole('article', { name: 'AI new card' })).not.toBeInTheDocument();
+  expect(confirmChat).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('button', { name: 'Apply changes' }));
   await screen.findByText("Board updated and saved.");
   expect(within(screen.getByRole("region", { name: "Done column" })).getByRole("article", { name: "AI edited card" })).toBeInTheDocument();
   expect(screen.getByRole("article", { name: "AI new card" })).toHaveTextContent("Added by assistant");
@@ -74,6 +79,91 @@ it("prevents duplicate submissions while allowing independent manual edits durin
   expect(screen.getByRole("button", { name: "Delete Draft onboarding" })).toBeEnabled();
   await act(async () => finish({ reply: "Done", updated: false, state: stored }));
   expect(screen.getByLabelText("Message the assistant")).toHaveFocus();
+});
+
+function deletionPreview(): ChatResponse {
+  return { reply: 'Review the deletion.', updated: false, state: structuredClone(stored), confirmation_token: 'synthetic-delete-token', proposal: {
+    revision: stored.revision, expires_in: 600,
+    operations: [{ type: 'delete_card', id: 'card-1', expected_version: 0 }],
+    changes: [{ action: 'delete_card', item: 'Draft onboarding', destructive: true, fields: [{ name: 'Details', before: '<script>untrusted card text</script>', after: 'Deleted' }] }],
+  } };
+}
+
+it('retains a plain-text destructive preview on close and guards navigation until discarded', async () => {
+  vi.mocked(sendChat).mockResolvedValue(deletionPreview());
+  await show(); submit('Delete the onboarding card');
+  await screen.findByRole('heading', { name: 'Review proposed changes' });
+  expect(screen.getByText('<script>untrusted card text</script>')).toBeInTheDocument();
+  expect(screen.getByText(/This proposal deletes 1 card/)).toBeInTheDocument();
+  expect(screen.getByRole('article', { name: 'Draft onboarding' })).toBeInTheDocument();
+  expect(screen.getByRole('combobox', { name: 'Board' })).toBeDisabled();
+  fireEvent.click(screen.getByRole('button', { name: 'Close assistant' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Board assistant' }));
+  expect(screen.getByRole('button', { name: 'Apply changes' })).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'Discard proposal' }));
+  expect(screen.getByRole('combobox', { name: 'Board' })).toBeEnabled();
+  expect(confirmChat).not.toHaveBeenCalled();
+});
+
+it('invalidates a preview after an independent manual save and requires a revised request', async () => {
+  vi.mocked(sendChat).mockResolvedValue(deletionPreview());
+  await show(); submit('Delete onboarding');
+  await screen.findByRole('button', { name: 'Apply changes' });
+  fireEvent.click(screen.getByRole('button', { name: 'Delete Research analytics' }));
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Apply changes' })).toBeDisabled());
+  expect(screen.getByText(/The board changed since this preview/)).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'Revise request' }));
+  expect(screen.getByLabelText('Message the assistant')).toHaveValue('Delete onboarding');
+  expect(confirmChat).not.toHaveBeenCalled();
+  expect(sendChat).toHaveBeenCalledTimes(1);
+});
+
+it('requires explicit board reload after an uncertain confirmation and never retries it', async () => {
+  vi.mocked(sendChat).mockResolvedValue(deletionPreview());
+  vi.mocked(confirmChat).mockRejectedValue(new Error('connection lost'));
+  await show(); submit('Delete onboarding');
+  fireEvent.click(await screen.findByRole('button', { name: 'Apply changes' }));
+  await screen.findByRole('button', { name: 'Reload board' });
+  expect(screen.queryByRole('button', { name: 'Apply changes' })).not.toBeInTheDocument();
+  expect(screen.getByLabelText('Message the assistant')).toHaveValue('Delete onboarding');
+  expect(screen.getByRole('button', { name: 'Send again' })).toBeDisabled();
+  expect(confirmChat).toHaveBeenCalledExactlyOnceWith('synthetic-delete-token', 1);
+  expect(sendChat).toHaveBeenCalledTimes(1);
+});
+
+it('clears an expired preview while retaining the original request for explicit resubmission', async () => {
+  vi.mocked(sendChat).mockResolvedValue(deletionPreview());
+  vi.mocked(confirmChat).mockRejectedValue(new BoardApiError(422));
+  await show(); submit('Delete onboarding');
+  fireEvent.click(await screen.findByRole('button', { name: 'Apply changes' }));
+  await screen.findByText(/This preview is invalid or expired/);
+  expect(screen.getByLabelText('Message the assistant')).toHaveValue('Delete onboarding');
+  expect(screen.getByRole('button', { name: 'Send again' })).toBeEnabled();
+  expect(screen.queryByRole('button', { name: 'Apply changes' })).not.toBeInTheDocument();
+});
+
+it('clears a private preview and its navigation guard when confirmation discovers access loss', async () => {
+  vi.mocked(sendChat).mockResolvedValue(deletionPreview());
+  vi.mocked(confirmChat).mockRejectedValue(new BoardApiError(404));
+  await show(); submit('Delete onboarding');
+  fireEvent.click(await screen.findByRole('button', { name: 'Apply changes' }));
+  await screen.findByText(/Your access to this board has ended/);
+  expect(screen.queryByRole('heading', { name: 'Review proposed changes' })).not.toBeInTheDocument();
+  expect(screen.queryByText('<script>untrusted card text</script>')).not.toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'New board' })).toBeEnabled();
+});
+
+it('prevents duplicate confirmations while leaving manual controls available', async () => {
+  vi.mocked(sendChat).mockResolvedValue(deletionPreview());
+  let finish!: (response: ChatResponse) => void;
+  vi.mocked(confirmChat).mockReturnValue(new Promise(resolve => { finish = resolve; }));
+  await show(); submit('Delete onboarding');
+  const apply = await screen.findByRole('button', { name: 'Apply changes' });
+  fireEvent.click(apply); fireEvent.click(apply);
+  expect(confirmChat).toHaveBeenCalledTimes(1);
+  expect(screen.getByRole('button', { name: 'Delete Research analytics' })).toBeEnabled();
+  await act(async () => finish({ reply: 'Applied.', updated: true, state: { ...stored, revision: 1 } }));
+  await screen.findByText('Board updated and saved.');
 });
 
 it.each([413, 429, 502, 503, 504, 422])("retains a failed draft for explicit retry after HTTP %s", async (status) => {
@@ -116,12 +206,13 @@ it("blocks writes when conflict reload fails and recovers with Reload board", as
   await waitFor(() => expect(screen.getByRole("button", { name: "Send again" })).toBeEnabled());
 });
 
-it("requires a board review after an uncertain network result instead of silently repeating a write", async () => {
+it("preserves a read-only generation request after a network failure without blocking manual work", async () => {
   await show();
   vi.mocked(sendChat).mockRejectedValueOnce(new Error("connection lost"));
   submit();
-  await screen.findByRole("button", { name: "Reload board" });
-  expect(screen.getByRole("button", { name: "Send again" })).toBeDisabled();
+  await screen.findByText(/No changes were saved/);
+  expect(screen.getByRole("button", { name: "Send again" })).toBeEnabled();
+  expect(screen.getByRole('button', { name: 'Delete Draft onboarding' })).toBeEnabled();
   expect(sendChat).toHaveBeenCalledTimes(1);
 });
 

@@ -17,11 +17,12 @@ from app.chat import RESPONSE_FORMAT, get_ai_client
 from app.database import connection, find_user
 from app.models import BoardState
 from app.openrouter import OpenRouterClient, OpenRouterError
+from app.operations import diff_boards
 
 
 class FakeAI:
     def __init__(self):
-        self.result = {"reply": "Here is your answer.", "board": None}
+        self.result = {"reply": "Here is your answer.", "operations": []}
         self.calls = []
         self.before_reply = None
         self.failure = None
@@ -69,12 +70,12 @@ def test_question_sends_canonical_board_question_and_bounded_history(signed_in, 
     history = [{"role": "user", "content": "Earlier question"}, {"role": "assistant", "content": "Earlier answer"}]
     response = signed_in.post(initial_url(signed_in) + "/chat", json=question(signed_in, message="How many cards are there?", history=history))
     assert response.status_code == 200
-    assert response.json() == {"reply": "Here is your answer.", "updated": False, "state": original}
+    assert response.json() == {"reply": "Here is your answer.", "updated": False, "state": original, "proposal": None, "confirmation_token": None}
     assert response.headers["cache-control"] == "no-store"
     messages, options = ai.calls[0]
     assert messages[0]["role"] == "system"
-    assert messages[1:3] == history
-    assert json.loads(messages[-1]["content"]) == {"board": original["board"], "question": "How many cards are there?"}
+    assert len(messages) == 2
+    assert json.loads(messages[-1]["content"]) == {'current_request': 'How many cards are there?', 'untrusted_context': {'board': original['board'], 'people': original['people'], 'history': history}}
     assert options["response_format"] == RESPONSE_FORMAT
     assert options["max_tokens"] == 8192
     assert signed_in.get(initial_url(signed_in)).json() == original
@@ -113,9 +114,13 @@ def test_valid_board_operations_commit_once_and_return_canonical_state(signed_in
         columns[0]["cards"].pop(0)
     if operation in ("rename", "multiple"):
         columns[3]["title"] = " Final review "
-    ai.result = {"reply": "Changes prepared.", "board": board}
+    ai.result = {"reply": "Changes prepared.", "operations": diff_boards(Board.model_validate(original['board']), Board.model_validate(board))}
     response = signed_in.post(initial_url(signed_in) + "/chat", json=question(signed_in))
     assert response.status_code == 200, response.text
+    assert response.json()['updated'] is False
+    assert signed_in.get(initial_url(signed_in)).json() == original
+    response = signed_in.post(initial_url(signed_in) + '/chat/confirm', json={'token': response.json()['confirmation_token']})
+    assert response.status_code == 200
     saved = response.json()
     assert saved["updated"] is True
     assert saved["state"]["revision"] == original["revision"] + 1
@@ -128,20 +133,19 @@ def test_valid_board_operations_commit_once_and_return_canonical_state(signed_in
 @pytest.mark.parametrize("invalid", ["bad-json", "duplicate-card", "changed-columns", "unknown-column-id", "missing-column", "extra-column", "blank-title", "extra-field", "missing-board", "bad-reply", "bad-details"])
 def test_invalid_ai_response_rejects_the_entire_update(signed_in, ai, invalid):
     original = signed_in.get(initial_url(signed_in)).json()
-    ai.result = {"reply": "Changed", "board": deepcopy(original["board"])}
-    columns = ai.result["board"]["columns"]
-    columns[0]["cards"].append({"id": "otherwise-valid", "title": "Valid new card", "details": ""})
+    ai.result = {'reply': 'Changed', 'operations': [{'type': 'create_card', 'id': 'otherwise-valid', 'column_id': 'todo', 'title': 'Valid new card', 'details': ''}]}
+    operations = ai.result['operations']
     if invalid == "bad-json": ai.result = "PRIVATE invalid JSON"
-    elif invalid == "duplicate-card": columns[4]["cards"].append(deepcopy(columns[0]["cards"][0]))
-    elif invalid == "changed-columns": columns.reverse()
-    elif invalid == "unknown-column-id": columns[0]["id"] = "unexpected"
-    elif invalid == "missing-column": columns.pop()
-    elif invalid == "extra-column": columns.append(deepcopy(columns[0]))
-    elif invalid == "blank-title": columns[0]["cards"][0]["title"] = " "
+    elif invalid == "duplicate-card": operations.append(deepcopy(operations[0]))
+    elif invalid == "changed-columns": operations.append({'type': 'reorder_columns', 'ids': ['done', 'backlog']})
+    elif invalid == "unknown-column-id": operations[0]['column_id'] = 'unexpected'
+    elif invalid == "missing-column": operations.append({'type': 'delete_column', 'id': 'backlog'})
+    elif invalid == "extra-column": operations.append({'type': 'create_column', 'id': 'sixth'})
+    elif invalid == "blank-title": operations[0]['title'] = ' '
     elif invalid == "extra-field": ai.result["owner"] = "PRIVATE"
-    elif invalid == "missing-board": del ai.result["board"]
+    elif invalid == "missing-board": del ai.result['operations']
     elif invalid == "bad-reply": ai.result["reply"] = ""
-    elif invalid == "bad-details": columns[0]["cards"][0]["details"] = 123
+    elif invalid == "bad-details": operations[0]['details'] = 123
     response = signed_in.post(initial_url(signed_in) + "/chat", json=question(signed_in))
     assert response.status_code == 502
     assert "PRIVATE" not in response.text
@@ -175,7 +179,7 @@ def test_edit_during_ai_call_causes_conflict_without_overwriting(signed_in, ai, 
     if proposes_update:
         changed = deepcopy(original["board"])
         changed["columns"][0]["title"] = "Stale AI edit"
-        ai.result["board"] = changed
+        ai.result['operations'] = diff_boards(Board.model_validate(original['board']), Board.model_validate(changed))
 
     def concurrent_manual_save():
         # This write must succeed while awaiting AI: no DB transaction is held open.
@@ -192,25 +196,25 @@ def test_edit_during_ai_call_causes_conflict_without_overwriting(signed_in, ai, 
 
 def test_identical_board_is_a_noop(signed_in, ai):
     original = signed_in.get(initial_url(signed_in)).json()
-    ai.result["board"] = original["board"]
+    ai.result['operations'] = []
     response = signed_in.post(initial_url(signed_in) + "/chat", json=question(signed_in))
     assert response.status_code == 200
     assert response.json()["updated"] is False
     assert response.json()["state"] == original
 
 
-def test_structured_schema_expresses_fixed_column_ids_and_count():
+def test_structured_schema_expresses_fixed_columns_and_bounded_typed_operations():
     schema = RESPONSE_FORMAT["json_schema"]["schema"]
-    assert schema["$defs"]["Column"]["properties"]["id"]["enum"] == ["backlog", "todo", "in-progress", "review", "done"]
-    columns = schema["$defs"]["Board"]["properties"]["columns"]
-    assert columns["minItems"] == columns["maxItems"] == 5
+    assert schema['$defs']['MoveCard']['properties']['column_id']['enum'] == ['backlog', 'todo', 'in-progress', 'review', 'done']
+    assert schema['properties']['operations']['maxItems'] == 100
+    assert schema['properties']['operations']['items']['discriminator']['propertyName'] == 'type'
 
 
 def test_chat_writes_remain_atomic_on_database_failure(signed_in, ai):
     original = signed_in.get(initial_url(signed_in)).json()
     changed = deepcopy(original["board"])
     changed["columns"][0]["title"] = "Must roll back"
-    ai.result["board"] = changed
+    ai.result['operations'] = diff_boards(Board.model_validate(original['board']), Board.model_validate(changed))
     with connection(api_app(signed_in).state.database_path) as db:
         db.execute("CREATE TRIGGER fail_chat AFTER UPDATE ON boards BEGIN SELECT RAISE(FAIL, 'fail write'); END")
     assert signed_in.post(initial_url(signed_in) + "/chat", json=question(signed_in)).status_code == 500
@@ -228,10 +232,13 @@ def test_second_user_chat_cannot_change_first_user_board(signed_in, ai):
     cookie = TimestampSigner("test-session-secret").sign(b64encode(json.dumps(create_session(path, owner)).encode())).decode()
     changed = deepcopy(original["board"])
     changed["columns"][0]["title"] = "Other's update"
-    ai.result["board"] = changed
+    ai.result['operations'] = diff_boards(Board.model_validate(original['board']), Board.model_validate(changed))
     with TestClient(signed_in.app, headers={"Origin": "http://testserver"}) as other:
         other.cookies.set(SESSION_COOKIE, cookie)
         response = other.post(initial_url(other) + "/chat", json={"revision": 0, "message": "Rename backlog"})
+        assert response.status_code == 200
+        assert other.get(initial_url(other)).json()['board'] == original['board']
+        response = other.post(initial_url(other) + '/chat/confirm', json={'token': response.json()['confirmation_token']})
         assert response.status_code == 200
         canonical = other.get(initial_url(other)).json()
         assert canonical == response.json()['state']

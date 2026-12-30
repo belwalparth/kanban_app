@@ -5,11 +5,11 @@ import { KanbanBoard } from './KanbanBoard';
 import { BoardApiError, applyOperations, saveBoard } from '@/lib/board-api';
 import { changeHistory, getHistory, getDeletedCards, getUndoState, type HistoryEvent, type HistoryStep } from '@/lib/history-api';
 import { resetBoardServer, stored } from '@/test/board-server';
-import { sendChat } from '@/lib/chat-api';
+import { sendChat, confirmChat } from '@/lib/chat-api';
 
 vi.mock('@/lib/board-api', async original => ({ ...await original<typeof import('@/lib/board-api')>(), listBoards: vi.fn(), createBoard: vi.fn(), renameBoard: vi.fn(), loadSequence: vi.fn(), loadBoard: vi.fn(), saveBoard: vi.fn(), applyOperations: vi.fn() }));
 vi.mock('@/lib/history-api', async original => ({ ...await original<typeof import('@/lib/history-api')>(), getUndoState: vi.fn(), getHistory: vi.fn(), getDeletedCards: vi.fn(), changeHistory: vi.fn() }));
-vi.mock('@/lib/chat-api', () => ({ sendChat: vi.fn() }));
+vi.mock('@/lib/chat-api', () => ({ sendChat: vi.fn(), confirmChat: vi.fn() }));
 const step = (id: string): HistoryStep => ({ group_id: id.repeat(32), source: 'user', operation: 'update_card', count: 1 });
 const event: HistoryEvent = { id: 2, seq: 4, actor_id: 1, actor_name: 'Alice', source: 'assistant', group_id: 'a'.repeat(32), operation: 'update_card', action: 'apply', related_group_id: null, entity_type: 'card', entity_id: 'card-1', before: { kind: 'card', title: 'Before' }, after: { kind: 'card', title: 'After' }, created_at: 1000 };
 beforeEach(() => {
@@ -122,13 +122,17 @@ it('offers one undo step for an assistant deletion after preserving its reply', 
   const user = userEvent.setup();
   const changed = structuredClone(stored); changed.revision += 1; changed.change_group_id = step('a').group_id;
   changed.board.columns[0].cards.shift();
-  vi.mocked(sendChat).mockResolvedValue({ reply: 'Removed one card', updated: true, state: changed });
+  vi.mocked(sendChat).mockResolvedValue({ reply: 'Prepared removal', updated: false, state: structuredClone(stored), confirmation_token: 'synthetic-history-token', proposal: { revision: stored.revision, expires_in: 600, operations: [{ type: 'delete_card', id: 'card-1', expected_version: 0 }], changes: [{ action: 'delete_card', item: 'Draft onboarding', destructive: true, fields: [] }] } });
+  vi.mocked(confirmChat).mockResolvedValue({ reply: 'Removed one card', updated: true, state: changed });
   vi.mocked(getUndoState).mockResolvedValue({ undo: step('a'), redo: null });
   vi.mocked(changeHistory).mockImplementation(async () => { stored.revision = 2; stored.change_group_id = step('b').group_id; return structuredClone(stored); });
   render(<KanbanBoard />);
   await user.click(await screen.findByRole('button', { name: 'Board assistant' }));
   await user.type(screen.getByLabelText('Message the assistant'), 'Remove a card');
   await user.click(screen.getByRole('button', { name: 'Send message' }));
+  expect(await screen.findByText('Prepared removal')).toBeVisible();
+  expect(screen.getByRole('article', { name: 'Draft onboarding' })).toBeInTheDocument();
+  await user.click(screen.getByRole('button', { name: 'Apply changes' }));
   expect(await screen.findByText('Removed one card')).toBeVisible();
   await user.click(screen.getByRole('button', { name: 'Close assistant' }));
   expect(screen.queryByRole('article', { name: 'Draft onboarding' })).not.toBeInTheDocument();

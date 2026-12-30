@@ -1,4 +1,5 @@
 from board_fixtures import initial_url, apply_snapshot
+from board_fixtures import typed_assistant_reply
 """Part 19 contract on temporary SQLite and explicitly disposable PostgreSQL."""
 import asyncio
 import json
@@ -200,22 +201,26 @@ def test_member_ai_edit_and_removal_during_provider_request(store, people, chang
     proposed = snapshot.board.model_copy(deep=True)
     proposed.columns[0].title = "AI shared change"
     class AI:
-        async def complete(self, *args, **kwargs):
-            return json.dumps({"reply": "Done", "board": proposed.model_dump() if changes_board else None})
-    # Actual HTTP chat path accepts members and updates the shared document.
+        async def complete(self, messages, **kwargs):
+            return typed_assistant_reply(messages, proposed.model_dump() if changes_board else None)
+    # Actual HTTP chat path accepts members; only confirmation updates the document.
     api = next(route.app for route in first.app.routes if route.path == "/api")
     api.dependency_overrides[get_ai_client] = lambda: AI()
     try:
         response = first.post(f"/api/boards/{board_id}/chat", json={"revision": read_board(users[1], store, board_id).revision, "message": "Help"})
-        assert response.status_code == 200 and response.json()["updated"] == changes_board
+        assert response.status_code == 200 and response.json()['updated'] is False
+        assert read_board(users[0], store, board_id) == snapshot
+        if changes_board:
+            response = first.post(f'/api/boards/{board_id}/chat/confirm', json={'token': response.json()['confirmation_token']})
+            assert response.status_code == 200 and response.json()['updated'] is True
     finally:
         api.dependency_overrides.clear()
     snapshot = read_board(users[0], store, board_id)
     proposed.columns[1].title = "Must not commit"
     class RemovedAI:
-        async def complete(self, *args, **kwargs):
+        async def complete(self, messages, **kwargs):
             remove_member(board_id, users[1].id, users[0], store)
-            return json.dumps({"reply": "Done", "board": proposed.model_dump() if changes_board else None})
+            return typed_assistant_reply(messages, proposed.model_dump() if changes_board else None)
     with pytest.raises(HTTPException) as error:
         asyncio.run(answer_chat(ChatRequest(revision=snapshot.revision, message="Help"), users[1], store, RemovedAI(), board_id))
     assert error.value.status_code == 404
@@ -290,11 +295,11 @@ def test_member_ai_cannot_overwrite_other_members_newer_save(store, people, chan
     revision = read_board(users[1], store, board_id).revision
     proposed.columns[0].title = "AI stale proposal"
     class AI:
-        async def complete(self, *args, **kwargs):
+        async def complete(self, messages, **kwargs):
             state = read_board(users[2], store, board_id)
             state.board.columns[0].title = "Other member winner"
             update_board(state, users[2], store, board_id)
-            return json.dumps({"reply": "Done", "board": proposed.model_dump() if changes_board else None})
+            return typed_assistant_reply(messages, proposed.model_dump() if changes_board else None)
     with pytest.raises(HTTPException) as error:
         asyncio.run(answer_chat(ChatRequest(revision=revision, message="Help"), users[1], store, AI(), board_id))
     assert error.value.status_code == 409

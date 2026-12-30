@@ -97,16 +97,21 @@ test("assistant drafts and conversations are private to the selected board", asy
   await expect(page.getByRole("log")).not.toContainText("Second conversation");
 });
 
-test("history navigation waits for a pending AI response without mixing boards or losing its reply", async ({ page, boardStore }) => {
+test("history navigation waits for a pending AI proposal and its review without losing the reply", async ({ page, boardStore }) => {
   boardStore.additional.set(2, { name: "Second board", state: { revision: 0, board: { columns: structuredClone(boardStore.state.board.columns).map(column => ({ ...column, cards: [] })) } } });
   let release!: () => void;
   const gate = new Promise<void>(resolve => { release = resolve; });
   await page.route("**/api/boards/2/chat", async route => {
     await gate;
     const second = boardStore.additional.get(2)!;
+    await route.fulfill({ json: { reply: 'Second board proposal', updated: false, state: second.state, confirmation_token: 'synthetic-second-token', proposal: { revision: second.state.revision, expires_in: 600, operations: [{ type: 'create_card', id: 'pending-second', column_id: 'backlog', title: 'Second board AI only', details: '' }], changes: [{ action: 'create_card', item: 'Second board AI only', destructive: false, fields: [{ name: 'Title', before: 'Not present', after: 'Second board AI only' }] }] } } });
+  });
+  await page.route('**/api/boards/2/chat/confirm', async route => {
+    const second = boardStore.additional.get(2)!;
+    expect(route.request().postDataJSON()).toEqual({ token: 'synthetic-second-token' });
     second.state.revision++;
-    second.state.board.columns[0].cards.push({ id: "pending-second", title: "Second board AI only", details: "" });
-    await route.fulfill({ json: { reply: "Second board saved", updated: true, state: second.state } });
+    second.state.board.columns[0].cards.push({ id: 'pending-second', title: 'Second board AI only', details: '' });
+    await route.fulfill({ json: { reply: 'Second board saved', updated: true, state: second.state } });
   });
   try {
     await page.goto("/");
@@ -121,6 +126,10 @@ test("history navigation waits for a pending AI response without mixing boards o
     await expect(page.getByText(/Your board will switch afterward/)).toBeVisible();
     await expect(page.getByRole("heading", { name: "Second board" })).toBeVisible();
     release();
+    await page.getByRole('button', { name: 'Board assistant', exact: true }).click();
+    await expect(page.getByRole('heading', { name: 'Review proposed changes' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Second board', exact: true })).toBeVisible();
+    await page.getByRole('button', { name: 'Apply changes' }).click();
     await expect(page.getByRole("heading", { name: "Project board" })).toBeVisible();
     await expect(page.getByRole("article", { name: "Second board AI only" })).toHaveCount(0);
     await page.goForward();

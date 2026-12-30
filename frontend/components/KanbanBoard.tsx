@@ -227,7 +227,7 @@ export function KanbanBoard({ username, userId, onSignOut, onSignOutEverywhere, 
           <button type="button" className="quiet-button" disabled={locks.management} onClick={closeForm}>Cancel</button>
           {managementError && <p role="alert">{managementError}</p>}
         </form>}
-        {waiting && <p role="status" className="board-switch-notice">Finish the current edit or wait for it to save. Your board will switch afterward.</p>}
+        {waiting && <p role="status" className="board-switch-notice">{selected && chatMemory[selected.id]?.pendingProposal ? 'Open Board assistant to review or discard its proposal. Your board will switch afterward.' : 'Finish the current edit or wait for it to save. Your board will switch afterward.'}</p>}
         {selected ? <BoardView key={`${selected.id}:${refresh}`} boardId={selected.id} name={selected.name} userId={userId}
           locked={signingOut || !!mode || locks.management || sharing || settings} onSessionExpired={onSessionExpired} onAccessLost={onAccessLost}
           onPendingChange={onPendingChange} onDraftChange={onDraftChange} onRevisionChange={onRevisionChange}

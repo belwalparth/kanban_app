@@ -326,6 +326,7 @@ def test_cloud_requires_google_https_and_stable_secret(monkeypatch, tmp_path):
 
 def test_two_google_sessions_cannot_ai_edit_each_others_board(google_app):
     from app.chat import get_ai_client
+    from board_fixtures import typed_assistant_reply
     client, data, _, _ = google_app
     params = start(client, data)
     assert finish(client, params).headers["location"] == "/"
@@ -340,14 +341,16 @@ def test_two_google_sessions_cannot_ai_edit_each_others_board(google_app):
     assert finish(client, params).headers["location"] == "/"
     class AI:
         async def complete(self, messages, **kwargs):
-            board = json.loads(messages[-1]["content"])["board"]
+            board = json.loads(messages[-1]["content"])['untrusted_context']['board']
             assert board["columns"][0]["title"] == "Backlog"
             board["columns"][0]["title"] = "Second AI edit"
-            return json.dumps({"reply": "Updated", "board": board})
+            return typed_assistant_reply(messages, board)
     api = next(route.app for route in client.app.routes if route.path == "/api")
     api.dependency_overrides[get_ai_client] = AI
     response = client.post(initial_url(client) + "/chat", json={"revision": 0, "message": "Rename backlog"})
-    assert response.status_code == 200 and response.json()["updated"]
+    assert response.status_code == 200 and not response.json()['updated']
+    response = client.post(initial_url(client) + '/chat/confirm', json={'token': response.json()['confirmation_token']})
+    assert response.status_code == 200 and response.json()['updated']
     client.cookies.set(SESSION_COOKIE, first_cookie, domain="testserver.local", path="/")
     assert client.get(initial_url(client)).json() == first_board
 

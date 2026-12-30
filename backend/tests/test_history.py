@@ -136,15 +136,18 @@ def test_history_is_append_only_but_explicit_board_deletion_can_cascade(store, p
 
 
 def test_assistant_request_is_one_undo_step_with_assistant_source(store, people):
+    from board_fixtures import typed_assistant_reply, confirm_direct_proposal
     from app.chat import answer_chat, ChatRequest
     users, owner, member, _, url = board(people)
     snapshot = owner.get(url).json()
     proposed = snapshot['board']
     proposed['columns'][0]['cards'] = [{'id': id, 'title': id, 'details': ''} for id in ('ai-one', 'ai-two')]
     class AI:
-        async def complete(self, *args, **kwargs):
-            return json.dumps({'reply': 'Created two cards', 'board': proposed})
+        async def complete(self, messages, **kwargs):
+            return typed_assistant_reply(messages, proposed, 'Created two cards')
     response = asyncio.run(answer_chat(ChatRequest(revision=snapshot['revision'], message='Create two cards'), users[0], store, AI(), int(url.rsplit('/', 1)[-1])))
+    assert all(not column['cards'] for column in owner.get(url).json()['board']['columns'])
+    response = confirm_direct_proposal(response, users[0], store, int(url.rsplit('/', 1)[-1]))
     assert response.updated
     events = owner.get(url + '/history').json()['items'][:2]
     assert all(event['source'] == 'assistant' for event in events)

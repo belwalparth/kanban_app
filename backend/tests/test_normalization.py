@@ -212,7 +212,7 @@ def test_no_request_transaction_is_held_during_provider_call(store, clients):
                 assert db.db.info.transaction_status == psycopg.pq.TransactionStatus.IDLE
             else:
                 assert not db.in_transaction
-            return json.dumps({'reply': 'No change', 'board': None})
+            return json.dumps({'reply': 'No change', 'operations': []})
     api.dependency_overrides[get_ai_client] = Provider
     try:
         assert client.post(f'/api/boards/{id}/chat', json={'revision': 0, 'message': 'Question'}).status_code == 200

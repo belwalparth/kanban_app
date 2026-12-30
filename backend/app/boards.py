@@ -54,7 +54,7 @@ def read_board(user: User, path: Database, board_id: int | None = None) -> Board
 
 
 def update_board(state: BoardState, user: User, path: Database, board_id: int | None = None, *, source='user') -> BoardState:
-    # Transitional assistant adapter. Manual clients use typed operations without a board revision precondition.
+    # Snapshot adapter for operator/test callers. Public manual and assistant writes use typed operations.
     if board_id is None:
         board_id = resolve_board_id(user, path)
     with connection(path) as db:

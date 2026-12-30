@@ -27,6 +27,9 @@ test("live AI answers and creates, edits, and moves cards through the sidebar", 
   expect(initial.revision).toBe(1);
   await input.fill('Create a card with ID "live-chat-check", title "Live release checklist", and details "Synthetic browser check" in todo. Edit card-1 title to "Live onboarding updated", preserving its details. Move card-3 from todo to done, appending it. Preserve all other cards and columns exactly.');
   await page.getByRole("button", { name: "Send message" }).click();
+  await expect(page.getByRole('heading', { name: 'Review proposed changes' })).toBeVisible({ timeout: 45_000 });
+  expect(await (await page.request.get(`/api/boards/${boardId}`)).json()).toEqual(initial);
+  await page.getByRole('button', { name: 'Apply changes' }).click();
   await expect(page.getByText("Board updated and saved.")).toBeVisible({ timeout: 45_000 });
   const expected = structuredClone(initial);
   expected.revision = initial.revision + 1;
@@ -36,8 +39,11 @@ test("live AI answers and creates, edits, and moves cards through the sidebar", 
   expected.board.columns[1].cards = expected.board.columns[1].cards.filter((card) => card.id !== "card-3");
   moved.version = 1;
   expected.board.columns[4].cards.push(moved);
-  expected.board.columns[1].cards.push({ id: "live-chat-check", title: "Live release checklist", details: "Synthetic browser check", version: 0 });
-  expect(await (await page.request.get(`/api/boards/${boardId}`)).json()).toEqual(expected);
+  expected.board.columns[1].cards.push({ id: "live-chat-check", title: "Live release checklist", details: "Synthetic browser check", version: 0, assignee_ids: [] });
+  const saved = await (await page.request.get(`/api/boards/${boardId}`)).json() as BoardState;
+  expect(saved.board).toEqual(expected.board);
+  expect(saved.revision).toBe(expected.revision);
+  expect(saved.change_group_id).toBeTruthy();
   await page.getByRole("button", { name: "Close assistant" }).click();
   await expect(page.getByRole("article", { name: "Live release checklist", exact: true })).toBeVisible();
   await expect(page.getByText('Your board is saved.', { exact: true })).toBeVisible();

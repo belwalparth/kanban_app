@@ -1,4 +1,6 @@
 import { expect, test } from "./fixtures";
+import { deriveOperations } from '../lib/operations';
+import type { BoardState } from '../lib/board-api';
 
 test.beforeEach(async ({ page }) => {
   await page.request.post("/api/auth/login", { data: { username: "user", password: "password" } });
@@ -7,7 +9,8 @@ test.beforeEach(async ({ page }) => {
   await expect(page.getByRole("heading", { name: "Board assistant" })).toBeVisible();
 });
 
-test("AI multi-card changes appear immediately, survive reload, and keep manual saves working", async ({ page, boardStore }) => {
+test("AI multi-card changes require review, survive reload, and keep manual saves working", async ({ page, boardStore }) => {
+  let proposed: BoardState;
   await page.route("**/api/boards/1/chat", async (route) => {
     const body = route.request().postDataJSON();
     expect(body.revision).toBe(boardStore.state.revision);
@@ -18,14 +21,22 @@ test("AI multi-card changes appear immediately, survive reload, and keep manual 
     card.title = "AI onboarding done";
     next.board.columns[4].cards.push(card);
     next.board.columns[1].cards.push({ id: "chat-test", title: "AI release checklist", details: "Check release" });
-    boardStore.state = next;
-    await route.fulfill({ json: { reply: "Created a checklist and updated onboarding.", updated: true, state: next } });
+    proposed = next;
+    await route.fulfill({ json: { reply: "Prepared a checklist and onboarding changes.", updated: false, state: boardStore.state, confirmation_token: 'synthetic-chat-token', proposal: { revision: boardStore.state.revision, expires_in: 600, operations: deriveOperations(boardStore.state.board.columns, next.board.columns), changes: [{ action: 'create_card', item: 'AI release checklist', destructive: false, fields: [{ name: 'Title', before: 'Not present', after: 'AI release checklist' }] }] } } });
+  });
+  await page.route('**/api/boards/1/chat/confirm', async route => {
+    expect(route.request().postDataJSON()).toEqual({ token: 'synthetic-chat-token' });
+    boardStore.state = proposed;
+    await route.fulfill({ json: { reply: 'Reviewed changes applied.', updated: true, state: proposed } });
   });
   const input = page.getByLabel("Message the assistant");
   await input.fill("Create a checklist and edit/move onboarding to Done");
   await input.press("Tab");
   await expect(page.getByRole("button", { name: "Send message" })).toBeFocused();
   await page.keyboard.press("Enter");
+  await expect(page.getByRole('heading', { name: 'Review proposed changes' })).toBeVisible();
+  await expect(page.getByRole('article', { name: 'AI release checklist' })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Apply changes' }).click();
   await expect(page.getByText("Board updated and saved.")).toBeVisible();
   await expect(input).toBeFocused();
   await page.getByRole("button", { name: "Close assistant" }).click();

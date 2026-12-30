@@ -1,5 +1,6 @@
 from board_fixtures import initial_url, apply_snapshot
 from board_fixtures import sample_google, seed_board
+from board_fixtures import typed_assistant_reply, confirm_direct_proposal
 """Part 16 contract; store uses only temporary SQLite/disposable PostgreSQL."""
 import asyncio
 import json
@@ -308,7 +309,7 @@ class AI:
         self.calls.append(messages)
         if self.before_reply:
             self.before_reply()
-        return json.dumps({"reply": "Done", "board": self.result})
+        return typed_assistant_reply(messages, self.result)
 
 
 def test_explicit_ai_route_sends_only_selected_board_and_saves_only_it(store, users, clients):
@@ -323,8 +324,10 @@ def test_explicit_ai_route_sends_only_selected_board_and_saves_only_it(store, us
     api.dependency_overrides[get_ai_client] = lambda: ai
     try:
         response = client.post(f"/api/boards/{extra['id']}/chat", json={"revision": 0, "message": "Rename"})
-        assert response.status_code == 200 and response.json()["state"]["revision"] == 1
-        sent = json.loads(ai.calls[0][-1]["content"])["board"]
+        assert response.status_code == 200 and response.json()["state"]["revision"] == 0
+        response = client.post(f"/api/boards/{extra['id']}/chat/confirm", json={'token': response.json()['confirmation_token']})
+        assert response.status_code == 200 and response.json()['state']['revision'] == 1
+        sent = json.loads(ai.calls[0][-1]["content"])['untrusted_context']['board']
         assert all(column["cards"] == [] for column in sent["columns"])
         assert read_board(owner, store) == untouched
         assert read_board(owner, store, extra["id"]).board.columns[0].title == "Selected AI change"
@@ -347,7 +350,10 @@ def test_ai_conflict_is_scoped_to_the_selected_board(store, users, proposes_upda
         update_board(state, owner, store)
     ai = AI(proposed.model_dump() if proposes_update else None, change_initial)
     result = asyncio.run(answer_chat(ChatRequest(revision=0, message="Change"), owner, store, ai, extra["id"]))
-    assert result.updated == proposes_update
+    assert result.updated is False
+    if proposes_update:
+        result = confirm_direct_proposal(result, owner, store, extra['id'])
+        assert result.updated
     assert read_board(owner, store).board.columns[0].title == "Independent update"
     revision = result.state.revision
     def change_selected():

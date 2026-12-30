@@ -42,6 +42,21 @@ def test_structured_format_is_forwarded():
     assert complete(provider, response_format=ANSWER_FORMAT) == '{"answer":4}'
 
 
+def test_oversized_provider_stream_stops_early_and_is_closed():
+    chunks, closed = [], []
+    class HugeBody(httpx.AsyncByteStream):
+        async def __aiter__(self):
+            for index in range(100):
+                chunks.append(index)
+                yield b'x' * 64_000
+        async def aclose(self):
+            closed.append(True)
+    with pytest.raises(OpenRouterError, match='too large'):
+        complete(lambda request: httpx.Response(200, stream=HugeBody()))
+    assert len(chunks) < 100
+    assert closed
+
+
 def test_missing_key_never_calls_provider():
     def forbidden(request):
         pytest.fail("Missing credentials must not send a request")

@@ -70,12 +70,13 @@ jobs:
           done
           curl --fail --silent http://localhost:8000/api/health
           npm --prefix frontend run test:e2e -- --workers=2
-      - name: Test real shared allocation and board lifecycle
+      - name: Test real collaboration, history and assistant confirmation
         env:
           APP_BASE_URL: http://localhost:8003
           KANBAN_DISPOSABLE_E2E: '1'
           KANBAN_FIXTURE_PORT: '8003'
           KANBAN_SHARING_E2E: '1'
+          KANBAN_ASSISTANT_E2E: '1'
           PLAYWRIGHT_BASE_URL: http://localhost:8003
         run: |
           uv run --project backend --frozen python backend/tests/browser_server.py > /tmp/kanban-sharing-e2e.log 2>&1 &
@@ -88,4 +89,4 @@ jobs:
           curl --fail --silent http://localhost:8003/api/health
           mkdir -p .vercel
           cp /tmp/part20-sessions.json .vercel/part20-sessions.json
-          npm --prefix frontend run test:e2e -- --workers=1 --reporter=github,line e2e/sharing-real.spec.ts e2e/allocation-real.spec.ts e2e/history-real.spec.ts
+          npm --prefix frontend run test:e2e -- --workers=1 --reporter=github,line e2e/sharing-real.spec.ts e2e/allocation-real.spec.ts e2e/history-real.spec.ts e2e/assistant-real.spec.ts

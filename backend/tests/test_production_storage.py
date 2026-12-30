@@ -206,27 +206,30 @@ def test_cloud_requires_config_and_no_demo(monkeypatch, tmp_path):
 
 
 def test_ai_writes_and_concurrent_manual_conflicts_on_both_engines(store):
+    from board_fixtures import typed_assistant_reply, confirm_direct_proposal
     import asyncio
     from app.chat import ChatRequest, answer_chat
     user, other = google(store), google(store, "other")
     untouched = read_board(other, store)
     class AI:
-        async def complete(self, *args, **kwargs):
+        async def complete(self, messages, **kwargs):
             state = read_board(user, store)
             state.board.columns[0].title = "AI saved"
-            return json.dumps({"reply": "Updated", "board": state.board.model_dump()})
+            return typed_assistant_reply(messages, state.board.model_dump())
     result = asyncio.run(answer_chat(ChatRequest(revision=0, message="Rename"), user, store, AI()))
+    assert read_board(user, store).revision == 0
+    result = confirm_direct_proposal(result, user, store)
     assert result.updated and result.state.revision == 1
     assert read_board(other, store) == untouched
     class ConcurrentAI:
-        async def complete(self, *args, **kwargs):
+        async def complete(self, messages, **kwargs):
             state = read_board(user, store)
             proposed = state.board.model_copy(deep=True)
             proposed.columns[0].title = "Stale AI"
             state.board.columns[0].title = "Manual winner"
             # Proves no database write lock remains held across the provider call.
             update_board(state, user, store)
-            return json.dumps({"reply": "Updated", "board": proposed.model_dump()})
+            return typed_assistant_reply(messages, proposed.model_dump())
     with pytest.raises(HTTPException) as error:
         asyncio.run(answer_chat(ChatRequest(revision=1, message="Rename"), user, store, ConcurrentAI()))
     assert error.value.status_code == 409

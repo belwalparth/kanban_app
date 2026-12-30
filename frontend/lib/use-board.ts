@@ -6,7 +6,7 @@ import { getUndoState, changeHistory, type UndoState } from './history-api';
 import { deriveOperations, type Operation } from './operations';
 import { optimisticColumns } from './optimistic';
 import type { Column } from './board';
-import { sendChat, type ChatMessage, type ChatResult } from './chat-api';
+import { sendChat, confirmChat, type ChatMessage, type ChatResult, type ChatResponse } from './chat-api';
 
 type Outcome = 'saved' | 'failed' | 'conflict';
 export function useBoard(onSessionExpired: (() => void) | undefined, boardId: number,
@@ -124,12 +124,12 @@ export function useBoard(onSessionExpired: (() => void) | undefined, boardId: nu
     chatAwaiting.current = false;
     if (mounted.current) { setChatting(false); publish(); }
   }
-  async function chat(message: string, history: ChatMessage[]): Promise<ChatResult> {
+  async function requestAssistant(action: (current: BoardState) => Promise<ChatResponse>, confirmation = false): Promise<ChatResult> {
     const current = canonical.current;
     if (!current || pending.current.size || exclusive.current || chatAwaiting.current || loading || blocked) return { error: 'Wait for the board to be ready before sending.' };
     chatAwaiting.current = true; onPendingChange(true); setChatting(true); setError('');
     try {
-      const response = await sendChat(current.revision, message, history, boardId);
+      const response = await action(current);
       if (!mounted.current) return { error: 'Your session has ended.' };
       adopt(response.state); lastChangeGroup.current = response.state.change_group_id ?? null;
       return { response };
@@ -141,19 +141,27 @@ export function useBoard(onSessionExpired: (() => void) | undefined, boardId: nu
       if (status === 404) return { error: 'Your access to this board has ended.' };
       if (status === 409) {
         setBlocked(true);
-        try { const latest = await loadBoard(boardId); if (!mounted.current) return { error: 'Your session has ended.' }; adopt(latest); setBlocked(false); return { error: 'This board changed elsewhere. The latest version is loaded. Review it before sending again.' }; }
+        try { const latest = await loadBoard(boardId); if (!mounted.current) return { error: 'Your session has ended.' }; adopt(latest); setBlocked(false); return { error: confirmation ? 'This board changed since the preview. Review the latest board and request a new proposal.' : 'This board changed elsewhere. The latest version is loaded. Review it before sending again.', discardProposal: confirmation }; }
         catch (reloadFailure) { if (mounted.current) { authFailure(reloadFailure); setError("Couldn't load the latest board. Reload the board before editing or sending again."); } return { error: 'This board changed elsewhere. Reload the board before sending again.' }; }
       }
+      if (confirmation && status === 422) return { error: 'This preview is invalid or expired. Request a new proposal.', discardProposal: true };
       if (status === 429 && failure instanceof BoardApiError) return { error: rateLimitMessage(failure) };
-      if (![413, 422, 502, 503, 504].includes(status)) { setBlocked(true); setError("Couldn't confirm the AI result. Reload the board and review it before sending again."); }
+      if (confirmation) {
+        if (status === 413) return { error: 'This preview is too large. Request a smaller proposal.', discardProposal: true };
+        setBlocked(true); setError("Couldn't confirm whether the changes were saved. Reload the board and review it before sending again.");
+        return { error: "Couldn't confirm whether the changes were saved. Reload the board before requesting a new proposal.", discardProposal: true };
+      }
+      if (!confirmation && ![413, 422, 502, 503, 504].includes(status)) return { error: "Couldn't get an assistant reply. No changes were saved. You can send the message again." };
       return { error: status === 502 ? 'The AI returned an unusable response. You can try again.'
         : status === 503 ? 'AI is unavailable or busy. Please try again later.'
         : status === 504 ? 'The AI took too long to respond. You can try again.'
-        : status === 413 ? 'This request is too large. Shorten your message and try again.'
+        : status === 413 ? 'This board or message is too large for the assistant. You can still edit the board manually.'
         : status === 422 ? "The message couldn't be accepted. Edit it and try again."
-        : "Couldn't confirm the result. Reload the board and review it before sending again." };
+        : "Couldn't confirm the result. Reload the board and review it before sending again.", discardProposal: confirmation };
     }
   }
-  return { state, loading, saving, chatting, blocked, error, save, reload, chat, finishChat, operate, undo, redo, lastChangeGroup, isPending, getCanonical: () => canonical.current,
+  const chat = (message: string, history: ChatMessage[]) => requestAssistant(current => sendChat(current.revision, message, history, boardId));
+  const confirm = (token: string) => requestAssistant(() => confirmChat(token, boardId), true);
+  return { state, loading, saving, chatting, blocked, error, save, reload, chat, confirm, finishChat, operate, undo, redo, lastChangeGroup, isPending, getCanonical: () => canonical.current,
     undoState: undoState?.revision === revision ? undoState : null, reloadHistory: () => setHistoryAttempt(value => value + 1) };
 }

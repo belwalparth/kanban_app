@@ -30,6 +30,8 @@ export function BoardView({ boardId, name, userId, locked, onSessionExpired, onP
   const [move, setMove] = useState<{ card: Card; columnId: string } | null>(null);
   const [announcement, setAnnouncement] = useState('');
   const [assistantOpen, setAssistantOpen] = useState(false);
+  const [hasProposal, setHasProposal] = useState(false);
+  const proposalOpen = useRef(false);
   const [assigneeFilter, setAssigneeFilter] = useState('all');
   const [query, setQuery] = useState('');
   const [mobileColumn, setMobileColumn] = useState('backlog');
@@ -44,14 +46,15 @@ export function BoardView({ boardId, name, userId, locked, onSessionExpired, onP
   const columnsRegion = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => () => { editorOpen.current = false; historyOpen.current = false; moving.current = false; dirtyColumns.current.clear(); onDraftChange(false); onPendingChange(false); }, [onDraftChange, onPendingChange]);
   const canRefresh = useCallback(() => !locked && !dragging.current, [locked]);
-  const { state, loading, saving, chatting, blocked, error, save, reload, chat, finishChat, operate, undo, redo, undoState, lastChangeGroup, reloadHistory, isPending, getCanonical } = useBoard(onSessionExpired, boardId, onPendingChange, onRevisionChange, onAccessLost, canRefresh);
+  const { state, loading, saving, chatting, blocked, error, save, reload, chat, confirm, finishChat, operate, undo, redo, undoState, lastChangeGroup, reloadHistory, isPending, getCanonical } = useBoard(onSessionExpired, boardId, onPendingChange, onRevisionChange, onAccessLost, canRefresh);
   useEffect(() => {
-    if (!saving && !recovery.length) return;
+    if (!saving && !recovery.length && !hasProposal) return;
     const warn = (event: BeforeUnloadEvent) => { event.preventDefault(); event.returnValue = ''; };
     window.addEventListener('beforeunload', warn); return () => window.removeEventListener('beforeunload', warn);
-  }, [saving, recovery.length]);
-  const reportDraft = () => onDraftChange(editorOpen.current || historyOpen.current || moving.current || dirtyColumns.current.size > 0 || savingDrafts.current > 0 || recoveryRef.current.length > 0);
-  const onColumnDraftChange = useCallback((id: string, dirty: boolean) => { if (dirty) dirtyColumns.current.add(id); else dirtyColumns.current.delete(id); onDraftChange(editorOpen.current || historyOpen.current || moving.current || dirtyColumns.current.size > 0 || savingDrafts.current > 0 || recoveryRef.current.length > 0); }, [onDraftChange]);
+  }, [saving, recovery.length, hasProposal]);
+  const reportDraft = () => onDraftChange(proposalOpen.current || editorOpen.current || historyOpen.current || moving.current || dirtyColumns.current.size > 0 || savingDrafts.current > 0 || recoveryRef.current.length > 0);
+  const onColumnDraftChange = useCallback((id: string, dirty: boolean) => { if (dirty) dirtyColumns.current.add(id); else dirtyColumns.current.delete(id); onDraftChange(proposalOpen.current || editorOpen.current || historyOpen.current || moving.current || dirtyColumns.current.size > 0 || savingDrafts.current > 0 || recoveryRef.current.length > 0); }, [onDraftChange]);
+  const onProposalChange = useCallback((present: boolean) => { proposalOpen.current = present; setHasProposal(present); onDraftChange(present || editorOpen.current || historyOpen.current || moving.current || dirtyColumns.current.size > 0 || savingDrafts.current > 0 || recoveryRef.current.length > 0); }, [onDraftChange]);
   function changeEditor(next: typeof editor) { editorOpen.current = !!next; setEditor(next && !next.card ? { ...next, draftId: next.draftId ?? createCard().id } : next); reportDraft(); }
   function changeHistory(next: typeof history) { historyOpen.current = !!next; setHistory(next); if (next) setAssistantOpen(false); reportDraft(); }
   function changeMove(next: typeof move) { moving.current = !!next; setMove(next); reportDraft(); }
@@ -144,8 +147,11 @@ export function BoardView({ boardId, name, userId, locked, onSessionExpired, onP
     }
   }
   async function sendChat(message: string, messages: ChatMessage[]) {
+    return chat(message, messages);
+  }
+  async function confirmChat(token: string) {
     const before = new Set(columns.flatMap(column => column.cards.map(card => card.id)));
-    const result = await chat(message, messages);
+    const result = await confirm(token);
     if (result.response?.updated && result.response.state.change_group_id) {
       const remaining = new Set(result.response.state.board.columns.flatMap(column => column.cards.map(card => card.id)));
       const deleted = [...before].filter(id => !remaining.has(id)).length;
@@ -189,7 +195,7 @@ export function BoardView({ boardId, name, userId, locked, onSessionExpired, onP
           <SortableContext items={column.cards.filter(matches).map(card => `card:${card.id}`)} strategy={verticalListSortingStrategy}><div className={`card-list${drop?.columnId === column.id && !drop.beforeId ? ' insert-end' : ''}`}>{column.cards.filter(matches).map(card => <BoardCard key={card.id} card={card} columnId={column.id} people={people} pending={isPending(card.id)} disabled={busy} insertion={drop?.beforeId === card.id} onEdit={() => changeEditor({ columnId: column.id, card })} onMove={() => changeMove({ columnId: column.id, card })} onHistory={() => changeHistory({ cardId: card.id, title: card.title })} onDelete={async () => { if (await save(deleteCardFromColumn(columns, column.id, card.id)) === 'saved' && lastChangeGroup.current) setDeletedNotice({ text: `${card.title} deleted.`, groupId: lastChangeGroup.current }); }} />)}{!column.cards.some(matches) && <p className="empty-state">{query || assigneeFilter !== 'all' ? 'No matching cards.' : 'No cards'}</p>}</div></SortableContext>
         </BoardColumn>)}</div></div>
       </DndContext>
-      <ChatSidebar open={assistantOpen} onClose={() => setAssistantOpen(false)} pending={chatting} disabled={saving || loading || blocked || locked || !!editor} onSend={sendChat} onSettled={finishChat} initialMemory={chatMemory} onMemoryChange={onChatMemoryChange} />
+      <ChatSidebar open={assistantOpen} onClose={() => setAssistantOpen(false)} pending={chatting} disabled={saving || loading || blocked || locked || !!editor} revision={state.revision} onSend={sendChat} onConfirm={confirmChat} onProposalChange={onProposalChange} onSettled={finishChat} initialMemory={chatMemory} onMemoryChange={onChatMemoryChange} />
     </div>
     <p aria-live="polite" className="sr-only">{announcement}</p>
     {history && <HistoryPanel boardId={boardId} revision={state.revision} cardId={history.cardId} cardTitle={history.title} columns={columns} people={people} pending={saving || chatting || loading || locked} blocked={blocked} error={error} undoState={undoState} onUndo={() => void revert('undo')} onRedo={() => void revert('redo')} onReloadBoard={reload} onRestore={async card => await operate([{ type: 'restore_card', id: card.id, expected_version: card.version }]) === 'saved'} onClose={() => changeHistory(null)} onSelectCard={(cardId, title) => changeHistory(cardId ? { cardId, title } : {})} onSessionExpired={onSessionExpired} onAccessLost={onAccessLost} />}

@@ -131,6 +131,18 @@ button { min-height: 34px; }
 .chat-form .primary-button { width: 100%; }
 .chat-error, .auth-error, .sharing-error { color: #ffb7c6; }
 .chat-notice { color: #9fdfc0; }
+.chat-proposal { margin: 16px 0; padding: 14px; border: 1px solid var(--control-line); border-radius: 6px; }
+.chat-proposal h3 { margin: 0 0 8px; }
+.chat-proposal h4 { margin: 0 0 8px; font-size: 14px; overflow-wrap: anywhere; }
+.chat-proposal ol { padding-left: 20px; }
+.chat-proposal li { padding: 12px 0; border-top: 1px solid var(--line); }
+.chat-proposal dl, .chat-proposal dd { margin: 0; }
+.chat-proposal dt { font-weight: 600; margin-top: 8px; }
+.chat-proposal dd > span { color: var(--muted); font-size: 12px; }
+.chat-proposal dd p { margin: 3px 0 8px; padding-left: 8px; border-left: 2px solid var(--line); white-space: pre-wrap; overflow-wrap: anywhere; }
+.chat-proposal .proposal-deletion { color: #ffb7c6; }
+.proposal-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.proposal-actions button { min-height: 44px; white-space: normal; }
 .history-panel { position: fixed; inset: 0 0 0 auto; margin: 0; width: min(480px,100vw); max-width: 100vw; height: 100dvh; max-height: 100dvh; overflow-y: auto; padding: 20px; border: 0; border-left: 1px solid var(--line); background: var(--surface); color: var(--ink); }
 .history-panel::backdrop { background: #070d1799; }
 .history-heading { display: flex; justify-content: space-between; align-items: center; gap: 8px; border-bottom: 1px solid var(--line); }

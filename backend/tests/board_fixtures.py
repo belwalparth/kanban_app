@@ -4,6 +4,7 @@ from app.models import Board
 from app.normalization import write_initial_board
 from app.models import BoardState
 from app.operations import diff_boards
+import json
 
 
 def seed_board(db, board_id, owner_id, board=None):
@@ -30,6 +31,23 @@ def initial_url(client):
     response = client.get('/api/boards')
     owned = [row for row in response.json() if row.get('role') == 'owner'] if response.status_code == 200 else []
     return f"/api/boards/{owned[0]['id'] if owned else 1}"
+
+
+def typed_assistant_reply(messages, after=None, reply='Changes prepared.'):
+    """Keep historical scenarios, but emit only the Phase 5 provider contract."""
+    before = Board.model_validate(json.loads(messages[-1]['content'])['untrusted_context']['board'])
+    operations = diff_boards(before, Board.model_validate(after)) if after is not None else []
+    return json.dumps({'reply': reply, 'operations': operations})
+
+
+def confirm_direct_proposal(response, user, path, board_id=None):
+    """Exercise the trusted apply helper; HTTP signature/binding tests are separate."""
+    from app.boards import resolve_board_id
+    from app.chat import SignedProposal, apply_confirmed_proposal
+    assert response.updated is False and response.proposal is not None
+    return apply_confirmed_proposal(SignedProposal(user_id=user.id,
+        board_id=board_id or resolve_board_id(user, path), session='internal-test-fixture',
+        revision=response.proposal.revision, operations=response.proposal.operations), user, path)
 
 
 def apply_snapshot(client, url, state):

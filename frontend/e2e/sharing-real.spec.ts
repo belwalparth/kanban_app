@@ -67,10 +67,15 @@ test("owner invites two people; saved cards/columns are shared, chat stays priva
     await other.reload();
     await expect(other.getByRole("region", { name: "Team review column" })).toBeVisible();
     await expect(other.getByRole("article", { name: "A shared task" })).toBeVisible();
-    // Mock provider result only; persist its proposed board through the real revisioned API.
+    // Mock provider review; persist only after the explicit confirmation action.
     await member.route(`**/api/boards/${boardId}/chat`, async route => {
       const body = route.request().postDataJSON();
       expect(body.history).toEqual([]);
+      const snapshot = await (await member.request.get(`/api/boards/${boardId}`)).json();
+      await route.fulfill({ json: { reply: 'Private assistant reply', updated: false, state: snapshot, confirmation_token: 'synthetic-sharing-token', proposal: { revision: snapshot.revision, expires_in: 600, operations: [{ type: 'create_card', id: `ai-${boardId}`, column_id: 'todo', title: 'Shared assistant task', details: 'Synthetic provider response' }], changes: [{ action: 'create_card', item: 'Shared assistant task', destructive: false, fields: [{ name: 'Title', before: 'Not present', after: 'Shared assistant task' }] }] } } });
+    });
+    await member.route(`**/api/boards/${boardId}/chat/confirm`, async route => {
+      expect(route.request().postDataJSON()).toEqual({ token: 'synthetic-sharing-token' });
       const saved = await member.request.post(`/api/boards/${boardId}/operations`, { data: { operations: [
         { type: 'create_card', id: `ai-${boardId}`, column_id: 'todo', title: 'Shared assistant task', details: 'Synthetic provider response' }
       ] } });
@@ -81,6 +86,9 @@ test("owner invites two people; saved cards/columns are shared, chat stays priva
     await member.getByLabel("Message the assistant").fill("Create a task");
     await member.getByRole("button", { name: "Send message" }).click();
     await expect(member.getByRole("log")).toContainText("Private assistant reply");
+    await expect(member.getByRole('article', { name: 'Shared assistant task' })).toHaveCount(0);
+    await member.getByRole('button', { name: 'Apply changes' }).click();
+    await expect(member.getByText('Board updated and saved.')).toBeVisible();
     await expect(other.getByText('Your board is saved.', { exact: true })).toBeVisible();
     await other.reload();
     await expect(other.getByRole("article", { name: "Shared assistant task" })).toBeVisible();

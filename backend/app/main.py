@@ -13,6 +13,7 @@ from fastapi.staticfiles import StaticFiles
 from fastapi.responses import JSONResponse
 from starlette.concurrency import run_in_threadpool
 from starlette.middleware.sessions import SessionMiddleware
+from itsdangerous import URLSafeTimedSerializer
 
 from app.auth import SESSION_COOKIE, SESSION_MAX_AGE, router as auth_router
 from app.boards import router as board_router
@@ -66,9 +67,11 @@ def create_app(
     api.state.allow_demo_login = demo
     api.state.auth_settings = settings
     api.state.google = create_google_client(settings) if settings.google_enabled else None
+    signing_secret = secret or secrets.token_urlsafe(32)
+    api.state.assistant_signer = URLSafeTimedSerializer(signing_secret, salt='kanban-assistant-proposal-v1')
     api.add_middleware(
         SessionMiddleware,
-        secret_key=secret or secrets.token_urlsafe(32),
+        secret_key=signing_secret,
         session_cookie=SESSION_COOKIE,
         max_age=SESSION_MAX_AGE,
         same_site="lax",

@@ -71,7 +71,7 @@ class OperationBatch(StrictModel):
 
 
 def diff_boards(before, after) -> list[dict]:
-    """Adapter for the current UI and full-board assistant; never a second storage path."""
+    """Snapshot adapter for operator/test callers; never a second storage path."""
     result = []
     old = {card.id: (column.id, index, card) for column in before.columns for index, card in enumerate(column.cards)}
     new = {card.id: (column.id, index, card) for column in after.columns for index, card in enumerate(column.cards)}
