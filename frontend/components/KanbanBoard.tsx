@@ -76,8 +76,8 @@ export function KanbanBoard({ username, userId, onSignOut, onSignOutEverywhere, 
   }, []);
   const onPendingChange = useCallback((value: boolean) => changeLock("request", value), [changeLock]);
   const onDraftChange = useCallback((value: boolean) => changeLock("draft", value), [changeLock]);
-  const onRevisionChange = useCallback((id: number, revision: number) => {
-    setBoards(previous => previous.map(board => board.id === id ? { ...board, revision } : board));
+  const onRevisionChange = useCallback((id: number, revision: number, role?: 'owner' | 'member' | 'viewer') => {
+    setBoards(previous => previous.map(board => board.id === id ? { ...board, revision, ...(role ? { role } : {}) } : board));
   }, []);
 
   useEffect(() => {
@@ -97,7 +97,7 @@ export function KanbanBoard({ username, userId, onSignOut, onSignOutEverywhere, 
       setBoards(items);
       for (const board of items) inaccessible.current.delete(board.id);
       const requested = requestedBoard();
-      const initial = items.find(board => board.role !== "member") ?? items[0];
+      const initial = items.find(board => (!board.role || board.role === "owner")) ?? items[0];
       if (requested === null && initial) { writeBoardURL(initial.id, true); setRequested(String(initial.id)); }
       else setRequested(requested);
       setListError("");
@@ -136,7 +136,7 @@ export function KanbanBoard({ username, userId, onSignOut, onSignOutEverywhere, 
   }
   function closeForm() { setMode(null); changeLock("form", false); }
   function reloadList() { if (pickerLocked) return; setLoading(true); setAttempt(value => value + 1); }
-  async function settingsChanged(removed: boolean) {
+  async function settingsChanged(removed: boolean, accepted = false) {
     setSettings(false); changeLock('form', false);
     if (!selected) return;
     if (removed) { onAccessLost(selected.id); return; }
@@ -144,7 +144,7 @@ export function KanbanBoard({ username, userId, onSignOut, onSignOutEverywhere, 
       const latest = await listBoards();
       if (!mounted.current) return;
       setBoards(latest); setRefresh(value => value + 1);
-      setAccessNotice('Ownership transferred. You are now a member.');
+      setAccessNotice(accepted ? 'You are now the Owner.' : 'Ownership transfer requested. The nominated Member must accept.');
     } catch { if (mounted.current) setListError('Could not refresh board roles. Reload the list.'); }
   }
   async function submitName(event: FormEvent) {
@@ -187,7 +187,7 @@ export function KanbanBoard({ username, userId, onSignOut, onSignOutEverywhere, 
       <details open={navigationOpen} onToggle={event => setNavigationOpen(event.currentTarget.open)} className="workbench-projects">
         <summary aria-label="Board navigation">Boards <span className="navigation-count">{boards.length}</span></summary>
         <nav aria-label="Your boards">{boards.map(board => <button key={board.id} type="button" aria-label={`Open board ${board.name}`} aria-current={selected?.id === board.id ? 'page' : undefined} disabled={pickerLocked} onClick={() => selectBoard(board.id)}>
-          <svg viewBox="0 0 18 18" width="18" height="18" aria-hidden="true"><rect x="2" y="3" width="14" height="12" rx="2" fill="none" stroke="currentColor" /><path d="M7 3v12M12 3v12" stroke="currentColor" /></svg><span>{board.name}</span>{board.role === 'member' && <span className="navigation-shared">Shared</span>}
+          <svg viewBox="0 0 18 18" width="18" height="18" aria-hidden="true"><rect x="2" y="3" width="14" height="12" rx="2" fill="none" stroke="currentColor" /><path d="M7 3v12M12 3v12" stroke="currentColor" /></svg><span>{board.name}</span>{(board.role === 'member' || board.role === 'viewer') && <span className="navigation-shared">Shared</span>}
         </button>)}</nav>
       </details>
     </aside>
@@ -206,20 +206,20 @@ export function KanbanBoard({ username, userId, onSignOut, onSignOutEverywhere, 
           <label htmlFor="board-picker">Board</label>
           <select id="board-picker" value={selected?.id ?? ""} disabled={pickerLocked} onChange={event => selectBoard(Number(event.target.value))}>
             {!selected && <option value="">Choose a board</option>}
-            {boards.map(board => <option key={board.id} value={board.id}>{board.name}{board.role === "member" ? " (Shared)" : ""}</option>)}
+            {boards.map(board => <option key={board.id} value={board.id}>{board.name}{board.role && board.role !== "owner" ? " (Shared)" : ""}</option>)}
           </select>
           <button className="quiet-button" type="button" disabled={pickerLocked} onClick={event => openForm("create", event.currentTarget)}>New board</button>
-          {selected?.role !== "member" && <button className="quiet-button" type="button" disabled={pickerLocked || !selected} onClick={event => openForm("rename", event.currentTarget)}>Rename board</button>}
-          {selected && selected.role !== "member" && <button className="quiet-button" type="button" disabled={pickerLocked} onClick={() => { setSharing(true); changeLock("form", true); }}>Share board</button>}
+          {selected?.role !== "member" && selected?.role !== "viewer" && <button className="quiet-button" type="button" disabled={pickerLocked || !selected} onClick={event => openForm("rename", event.currentTarget)}>Rename board</button>}
+          {selected && selected.role !== "member" && selected.role !== "viewer" && <button className="quiet-button" type="button" disabled={pickerLocked} onClick={() => { setSharing(true); changeLock("form", true); }}>Share board</button>}
           {selected && <button className="quiet-button" type="button" disabled={pickerLocked} onClick={() => { setSettings(true); changeLock('form', true); }}>Board settings</button>}
-          {selected && <span className="board-role">{selected.role === "member" ? "Shared with you" : "Owner"}</span>}
+          {selected && <span className="board-role">{selected.role === "viewer" ? "Viewer" : selected.role === "member" ? "Member" : "Owner"}</span>}
           <button className="quiet-button" type="button" disabled={pickerLocked} onClick={reloadList}>Reload list</button>
         </div>
         {accessNotice && <p role="alert" className="board-switch-notice">{accessNotice}</p>}
         {sharing && selected && <ShareDialog key={selected.id} boardId={selected.id} name={selected.name} onSessionExpired={onSessionExpired}
           onClose={() => { setSharing(false); changeLock("form", false); setRefresh(value => value + 1); }} onAccessLost={onAccessLost} />}
-        {settings && selected && <BoardSettings key={selected.id} board={selected} onSessionExpired={onSessionExpired} onAccessLost={onAccessLost}
-          onClose={() => { setSettings(false); changeLock('form', false); }} onChanged={removed => void settingsChanged(removed)} />}
+        {settings && selected && <BoardSettings key={selected.id} userId={userId} board={selected} onSessionExpired={onSessionExpired} onAccessLost={onAccessLost}
+          onClose={() => { setSettings(false); changeLock('form', false); }} onChanged={(removed, accepted) => void settingsChanged(removed, accepted)} />}
         {mode && <form className="board-name-form" aria-label={mode === "create" ? "Create board" : "Rename board"} onSubmit={submitName}>
           <label htmlFor="board-name">Board name</label>
           <input id="board-name" ref={nameInput} value={name} maxLength={100} required disabled={locks.management} onChange={event => setName(event.target.value)} onKeyDown={event => { if (event.key === "Escape" && !locks.management) { event.preventDefault(); closeForm(); } }} />

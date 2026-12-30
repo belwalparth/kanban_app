@@ -7,6 +7,19 @@ from app.operations import diff_boards
 import json
 
 
+def board_values(board):
+    """Compare saved values across actors while capabilities remain actor-specific."""
+    return board.model_dump(exclude={'columns': {'__all__': {'cards': {'__all__': {'allowed_actions'}}}}})
+
+
+def remove_permission_columns(db):
+    """Only for disposable fixtures reconstructing actual pre-10 schemas."""
+    for table, column in (('boards', 'pending_owner_id'), ('cards', 'deleted_by'),
+                          ('board_memberships', 'role'), ('board_invitations', 'role')):
+        db.execute(f'ALTER TABLE {table} DROP COLUMN {column}')
+    db.execute('DELETE FROM schema_migrations WHERE version = 10')
+
+
 def seed_board(db, board_id, owner_id, board=None):
     board = board or Board.model_validate_json(SEED_PATH.read_text(encoding='utf-8'))
     db.execute('DELETE FROM normalized_boards WHERE board_id = ?', (board_id,))

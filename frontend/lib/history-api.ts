@@ -5,7 +5,7 @@ export type UndoState = { undo: HistoryStep | null; redo: HistoryStep | null };
 export type Snapshot = { kind?: string; id?: string | number; title?: string; details?: string; column_id?: string; assignee_ids?: number[]; deleted_at?: number | null; name?: string; user_id?: number; owner_id?: number };
 export type HistoryEvent = { id: number; seq: number; actor_id: number | null; actor_name: string; source: 'user' | 'assistant'; group_id: string; operation: string; action: 'apply' | 'undo' | 'redo'; related_group_id: string | null; entity_type: string | null; entity_id: string | null; before: Snapshot | null; after: Snapshot | null; created_at: number };
 export type HistoryPage = { items: HistoryEvent[]; next_cursor: number | null };
-export type DeletedCard = { id: string; title: string; column_id: string; version: number; deleted_at: number };
+export type DeletedCard = { id: string; title: string; column_id: string; version: number; deleted_at: number; allowed_actions?: import("./board").CardActions };
 export type DeletedCursor = { deleted_at: number; id: string };
 export type DeletedPage = { items: DeletedCard[]; next_cursor: DeletedCursor | null };
 
@@ -19,6 +19,10 @@ async function request<T>(path: string, method = 'GET', data?: object): Promise<
       typeof detail === 'string' ? detail : typeof detail?.message === 'string' ? detail.message : undefined);
   }
   return response.json();
+}
+export async function restoreHistoryValues(id: number, seq: number, cardId: string) {
+  const card = await request<{ version: number }>(`boards/${id}/cards/${encodeURIComponent(cardId)}`);
+  return request<BoardState>(`boards/${id}/history/${seq}/restore`, "POST", { expected_version: card.version });
 }
 export const getUndoState = (id: number) => request<UndoState>(`boards/${id}/undo-state`);
 export const changeHistory = (id: number, action: 'undo' | 'redo', groupId: string) => request<BoardState>(`boards/${id}/${action}`, 'POST', { group_id: groupId });

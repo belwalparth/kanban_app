@@ -25,7 +25,10 @@ def write_initial_board(db, board_id, owner_id, board: Board, revision=0, *, act
                (board_id, revision, active))
 
 
-def read_normalized(db, board_id, *, include_history=False) -> BoardState:
+def read_normalized(db, board_id, *, include_history=False, actor_id=None) -> BoardState:
+    from app.authorization import board_context, card_actions, authorize
+    modern = db.execute('SELECT 1 FROM schema_migrations WHERE version = 10').fetchone() is not None
+    context = board_context(db, board_id, actor_id) if modern and actor_id is not None else None
     row = db.execute('SELECT revision FROM boards WHERE id = ?', (board_id,)).fetchone()
     columns = [dict(r, cards=[]) for r in db.execute(
         'SELECT id,title,version FROM board_columns WHERE board_id = ? ORDER BY position', (board_id,))]
@@ -33,20 +36,33 @@ def read_normalized(db, board_id, *, include_history=False) -> BoardState:
     assignees = {}
     for assignment in db.execute('SELECT card_id,user_id FROM card_assignees WHERE board_id = ? ORDER BY user_id', (board_id,)):
         assignees.setdefault(assignment['card_id'], []).append(assignment['user_id'])
-    for card in db.execute('''SELECT id,column_id,title,details,version FROM cards
+    for card in db.execute('''SELECT id,column_id,title,details,version,created_by FROM cards
         WHERE board_id = ? AND deleted_at IS NULL ORDER BY column_id,position,id''', (board_id,)):
         value = dict(card)
         value['assignee_ids'] = assignees.get(value['id'], [])
+        if context:
+            value['allowed_actions'] = card_actions(actor_id, context, {**value, 'deleted_by': None})
+            value['allowed_actions']['assign'] = {str(p['user_id']): {'allowed': (reason := authorize(actor_id, 'assign', context, value, target_user=p['user_id'])) is None, 'reason': reason}
+                for p in db.execute('SELECT user_id FROM boards WHERE id = ? UNION SELECT user_id FROM board_memberships WHERE board_id = ? AND role = ?', (board_id, board_id, 'member'))}
+            value['allowed_actions']['unassign'] = {str(uid): {'allowed': (reason := authorize(actor_id, 'unassign', context, value, target_user=uid)) is None, 'reason': reason} for uid in value['assignee_ids']}
         by_id[value.pop('column_id')]['cards'].append(value)
     people = []
-    for person in db.execute('''SELECT u.id, g.display_name, CASE WHEN u.id = b.user_id THEN 'owner' ELSE 'member' END AS role
+    role_sql = "(SELECT role FROM board_memberships WHERE board_id = b.id AND user_id = u.id)" if modern else "'member'"
+    for person in db.execute(f'''SELECT u.id, g.display_name, CASE WHEN u.id = b.user_id THEN 'owner' ELSE {role_sql} END AS role
         FROM boards b JOIN users u ON (u.id = b.user_id OR EXISTS
         (SELECT 1 FROM board_memberships m WHERE m.board_id = b.id AND m.user_id = u.id))
         LEFT JOIN google_identities g ON g.user_id = u.id WHERE b.id = ? ORDER BY u.id''', (board_id,)):
         name = (person['display_name'] or '').strip()
         people.append(dict(user_id=person['id'], name=name if name and '@' not in name else f"Member {person['id']}", role=person['role']))
     latest = db.execute('SELECT group_id FROM board_events WHERE board_id = ? ORDER BY seq DESC LIMIT 1', (board_id,)).fetchone() if include_history else None
+    permissions = {}
+    if context:
+        permissions = {action: {'allowed': (reason := authorize(actor_id, action, context)) is None, 'reason': reason}
+                       for action in ('manage_board', 'rename_column', 'restore_history', 'leave', 'accept_transfer')}
+        permissions['create_in'] = {column: {'allowed': (reason := authorize(actor_id, 'create_card', context, target_column=column)) is None, 'reason': reason} for column in COLUMN_IDS}
     return BoardState(revision=row['revision'], board=Board(columns=columns), people=people,
+                      role=context['role'] if context else None, allowed_actions=permissions,
+                      pending_owner_id=context.get('pending_owner_id') if context else None,
                       change_group_id=latest['group_id'] if latest else None)
 
 

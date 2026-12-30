@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type FormEvent } from "react";
 import { BoardApiError, rateLimitMessage } from "@/lib/board-api";
-import { createInvitation, listInvitations, listMembers, removeMember, revokeInvitation, type Invitation, type Member } from "@/lib/sharing-api";
+import { changeMemberRole, createInvitation, listInvitations, listMembers, removeMember, revokeInvitation, type Invitation, type Member } from "@/lib/sharing-api";
 
 export function ShareDialog({ boardId, name, onClose, onSessionExpired, onAccessLost }: {
   boardId: number; name: string; onClose: () => void; onSessionExpired?: () => void; onAccessLost: (id: number) => void;
@@ -11,6 +11,7 @@ export function ShareDialog({ boardId, name, onClose, onSessionExpired, onAccess
   const input = useRef<HTMLInputElement>(null);
   const mounted = useRef(false);
   const locked = useRef(false);
+  const [role, setRole] = useState<"member" | "viewer">("member");
   const [email, setEmail] = useState("");
   const [invitations, setInvitations] = useState<Invitation[]>([]);
   const [members, setMembers] = useState<Member[]>([]);
@@ -58,16 +59,17 @@ export function ShareDialog({ boardId, name, onClose, onSessionExpired, onAccess
     event.preventDefault();
     if (!email.trim()) return;
     void run(async () => {
-      const result = await createInvitation(boardId, email.trim());
+      const result = await createInvitation(boardId, email.trim(), role);
       if (mounted.current) { setLink(result.link); setEmail(""); setNotice("Invitation created. Copy this link now; it is only shown here once."); }
     });
   }
   return <dialog ref={dialog} className="share-dialog" aria-labelledby="share-heading" onCancel={event => { event.preventDefault(); if (!locked.current) onClose(); }}>
     <header><button className="icon-button chat-close" aria-label="Close sharing" disabled={pending} onClick={onClose}>&times;</button><p className="eyebrow">Invite collaborators</p><h2 id="share-heading">Share {name}</h2>
-      <p>Members can edit cards and columns and use the assistant. Only you can rename the board or manage access.</p></header>
+      <p>Members can create cards and work on cards they created or are assigned. Viewers have read-only access. Only the Owner manages columns and people.</p></header>
     <form onSubmit={invite}>
       <label htmlFor="invite-email">Google email to invite</label>
       <div className="invite-fields"><input id="invite-email" ref={input} type="email" maxLength={254} required autoComplete="email" value={email} disabled={pending} onChange={event => setEmail(event.target.value)} /><button className="primary-button" disabled={pending || loading || !email.trim()}>Create invitation</button></div>
+      <label>Invitation role<select disabled={pending} value={role} onChange={event => setRole(event.target.value as "member" | "viewer")}><option value="member">Member</option><option value="viewer">Viewer (read-only)</option></select></label>
       <p className="share-hint">Links expire after seven days. Share the link yourself with this person.</p>
     </form>
     {error && <p role="alert" className="auth-error">{error}</p>}
@@ -80,6 +82,7 @@ export function ShareDialog({ boardId, name, onClose, onSessionExpired, onAccess
       <h3>Members</h3><p className="share-hint">You are the owner. Removing a member ends their access to this board.</p>
       {!members.length ? <p>No members yet.</p> : <ul className="sharing-list">{members.map(member => <li key={member.user_id}>
         <span>{member.display_name || member.email || "Google user"}{member.display_name && member.email && <small>{member.email}</small>}</span>
+        <label>Role for {member.display_name || "collaborator"}<select value={member.role ?? "member"} disabled={pending} onChange={event => { const nextRole = event.target.value as "member" | "viewer"; void run(async () => { await changeMemberRole(boardId, member.user_id, nextRole); setNotice("Role updated. Viewer assignments are removed."); }); }}><option value="member">Member</option><option value="viewer">Viewer</option></select></label>
         {confirm === member.user_id ? <div className="remove-confirm"><p>Remove this member from the board?</p><button className="quiet-button" disabled={pending} onClick={() => void run(async () => { await removeMember(boardId, member.user_id); if (mounted.current) { setConfirm(null); setNotice("Member removed."); } })}>Confirm removal</button><button className="quiet-button" disabled={pending} onClick={() => setConfirm(null)}>Keep member</button></div>
           : <button className="quiet-button" disabled={pending} onClick={() => setConfirm(member.user_id)}>Remove member</button>}
       </li>)}</ul>}

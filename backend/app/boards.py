@@ -11,6 +11,7 @@ from app.models import BoardName, BoardRename, BoardState, BoardSummary, User
 from app.normalization import empty_board, write_initial_board, read_normalized
 from app.operations import OperationBatch, diff_boards
 from app.events import append_event, card_snapshot, column_snapshot
+from app.authorization import board_context, require_authorized, card_actions
 
 router = APIRouter(tags=["board"])
 CurrentUser = Annotated[User, Depends(require_user)]
@@ -24,13 +25,10 @@ ACCESS_SQL = """(user_id = ? OR EXISTS (SELECT 1 FROM board_memberships m
 def check_board_access(db, path: Database, board_id: int, user_id: int, *, owner: bool = False, lock: bool = True):
     # Every writer/removal locks this row before checking membership.
     suffix = " FOR UPDATE" if lock and is_postgres(path) else ""
-    row = db.execute("SELECT user_id FROM boards WHERE id = ?" + suffix, (board_id,)).fetchone()
-    if row is None or (row["user_id"] != user_id and db.execute(
-        "SELECT 1 FROM board_memberships WHERE board_id = ? AND user_id = ?", (board_id, user_id),
-    ).fetchone() is None):
-        raise HTTPException(status_code=404, detail="Board not found")
-    if owner and row["user_id"] != user_id:
-        raise HTTPException(status_code=403, detail="Only the board owner can manage sharing or rename the board")
+    db.execute("SELECT user_id FROM boards WHERE id = ?" + suffix, (board_id,)).fetchone()
+    context = board_context(db, board_id, user_id)
+    require_authorized(user_id, 'manage_board' if owner else 'view', context)
+    return context
 
 
 def resolve_board_id(user: User, path: Database, board_id: int | None = None) -> int:
@@ -50,7 +48,7 @@ def read_board(user: User, path: Database, board_id: int | None = None) -> Board
     with connection(path) as db:
         begin_read(db, path)
         check_board_access(db, path, board_id, user.id, lock=False)
-        return read_normalized(db, board_id, include_history=True)
+        return read_normalized(db, board_id, include_history=True, actor_id=user.id)
 
 
 def update_board(state: BoardState, user: User, path: Database, board_id: int | None = None, *, source='user') -> BoardState:
@@ -59,15 +57,16 @@ def update_board(state: BoardState, user: User, path: Database, board_id: int | 
         board_id = resolve_board_id(user, path)
     with connection(path) as db:
         begin_write(db, path)
-        check_board_access(db, path, board_id, user.id)
+        context = check_board_access(db, path, board_id, user.id)
         before = read_normalized(db, board_id)
         if before.revision != state.revision:
             raise HTTPException(409, 'Board changed; reload before saving')
         operations = diff_boards(before.board, state.board)
         if not operations:
+            require_authorized(user.id, 'change_history', context)
             db.execute('UPDATE boards SET revision = revision + 1 WHERE id = ?', (board_id,))
             db.commit()
-            return read_normalized(db, board_id, include_history=True)
+            return read_normalized(db, board_id, include_history=True, actor_id=user.id)
         result = apply_in_transaction(db, path, board_id, user, OperationBatch(operations=operations), source=source)
         db.commit()
         return result
@@ -98,6 +97,7 @@ def compact_column(db, board_id, column_id):
 
 
 def apply_in_transaction(db, path, board_id, user, batch, *, source='user', action='apply', related_group_id=None):
+    context = check_board_access(db, path, board_id, user.id)
     group_id = uuid.uuid4().hex
     def record(op, before, after):
         append_event(db, board_id, user.id, op.type, before, after, group_id,
@@ -123,12 +123,23 @@ def apply_in_transaction(db, path, board_id, user, batch, *, source='user', acti
         if current['version'] != op.expected_version:
             conflict(current)
     now = int(time.time())
-    for op in batch.operations:
+    wrote = False
+    for index, op in enumerate(batch.operations, 1):
+        policy_card = card_snapshot(db, board_id, op.id) if op.type not in ('create_card', 'rename_column') else None
+        try:
+            require_authorized(user.id, op.type, context, policy_card,
+                               target_column=getattr(op, 'column_id', None), target_user=getattr(op, 'user_id', None))
+            # Restoring into a different lane also requires the corresponding move permission.
+            if op.type == 'restore_card' and op.column_id and policy_card and op.column_id != policy_card['column_id']:
+                require_authorized(user.id, 'move_card', context, policy_card, target_column=op.column_id)
+        except HTTPException as error:
+            raise HTTPException(error.status_code, f'Operation {index} ({op.type}): {error.detail}') from None
         if op.type == 'rename_column':
             before = column_snapshot(db, board_id, op.id)
             db.execute('UPDATE board_columns SET title = ?, version = version + 1 WHERE board_id = ? AND id = ?',
                        (op.title, board_id, op.id))
             record(op, before, column_snapshot(db, board_id, op.id))
+            wrote = True
             continue
         if op.type == 'create_card':
             if card_record(db, board_id, op.id):
@@ -137,6 +148,7 @@ def apply_in_transaction(db, path, board_id, user, batch, *, source='user', acti
                 VALUES (?,?,?,?,?,0,?,?,?)''', (board_id, op.id, op.column_id, op.title, op.details, user.id, now, now))
             place_card(db, board_id, op.id, op.column_id, op.position)
             record(op, None, card_snapshot(db, board_id, op.id))
+            wrote = True
             continue
         card = card_record(db, board_id, op.id)
         if card is None:
@@ -153,20 +165,25 @@ def apply_in_transaction(db, path, board_id, user, batch, *, source='user', acti
             if card['column_id'] != op.column_id:
                 compact_column(db, board_id, card['column_id'])
         elif op.type == 'delete_card':
-            db.execute('UPDATE cards SET deleted_at = ? WHERE board_id = ? AND id = ?', (now, board_id, op.id))
+            db.execute('UPDATE cards SET deleted_at = ?, deleted_by = ? WHERE board_id = ? AND id = ?', (now, user.id, board_id, op.id))
             compact_column(db, board_id, card['column_id'])
         elif op.type == 'restore_card':
-            db.execute('UPDATE cards SET deleted_at = NULL WHERE board_id = ? AND id = ?', (board_id, op.id))
+            db.execute('UPDATE cards SET deleted_at = NULL, deleted_by = NULL WHERE board_id = ? AND id = ?', (board_id, op.id))
             place_card(db, board_id, op.id, op.column_id or card['column_id'], op.position)
             db.execute('''DELETE FROM card_assignees WHERE board_id = ? AND card_id = ? AND user_id NOT IN
-                (SELECT user_id FROM boards WHERE id = ? UNION SELECT user_id FROM board_memberships WHERE board_id = ?)''',
+                (SELECT user_id FROM boards WHERE id = ? UNION SELECT user_id FROM board_memberships WHERE board_id = ? AND role = 'member')''',
                        (board_id, op.id, board_id, board_id))
         elif op.type in ('assign', 'unassign'):
             member = db.execute('''SELECT 1 FROM boards WHERE id = ? AND (user_id = ? OR EXISTS
-                (SELECT 1 FROM board_memberships WHERE board_id = ? AND user_id = ?))''',
+                (SELECT 1 FROM board_memberships WHERE board_id = ? AND user_id = ? AND role = 'member'))''',
                                 (board_id, op.user_id, board_id, op.user_id)).fetchone()
             if member is None and op.type == 'assign':
                 raise HTTPException(422, 'Choose the owner or a current board member')
+            assigned = before['assignee_ids']
+            if (op.type == 'assign' and op.user_id in assigned) or (op.type == 'unassign' and op.user_id not in assigned):
+                continue
+            if op.type == 'assign' and len(assigned) >= 5:
+                raise HTTPException(422, 'A card can have at most 5 assignees')
             if op.type == 'assign':
                 db.execute('''INSERT INTO card_assignees (board_id,card_id,user_id,assigned_by,assigned_at)
                     VALUES (?,?,?,?,?) ON CONFLICT(board_id,card_id,user_id) DO NOTHING''',
@@ -177,10 +194,12 @@ def apply_in_transaction(db, path, board_id, user, batch, *, source='user', acti
         db.execute('UPDATE cards SET version = version + 1, updated_at = ? WHERE board_id = ? AND id = ?',
                    (now, board_id, op.id))
         record(op, before, card_snapshot(db, board_id, op.id))
-    db.execute('UPDATE boards SET revision = revision + 1 WHERE id = ?', (board_id,))
+        wrote = True
+    if wrote:
+        db.execute('UPDATE boards SET revision = revision + 1 WHERE id = ?', (board_id,))
     try:
-        result = read_normalized(db, board_id)
-        result.change_group_id = group_id
+        result = read_normalized(db, board_id, actor_id=user.id)
+        result.change_group_id = group_id if wrote else None
         return result
     except ValidationError:
         raise HTTPException(422, 'Board exceeds the 1 MB size limit; shorten card text or remove cards') from None
@@ -216,6 +235,7 @@ def read_card(board_id: BoardId, card_id: Annotated[str, Path(min_length=1, max_
         if card is None:
             raise HTTPException(404, 'Card not found')
         card['assignee_ids'] = [row['user_id'] for row in db.execute('SELECT user_id FROM card_assignees WHERE board_id = ? AND card_id = ? ORDER BY user_id', (board_id, card_id))]
+        card['allowed_actions'] = card_actions(user.id, board_context(db, board_id, user.id), card)
         return card
 
 
@@ -223,8 +243,8 @@ def read_card(board_id: BoardId, card_id: Annotated[str, Path(min_length=1, max_
 def list_boards(user: CurrentUser, path: DatabasePath):
     with connection(path) as db:
         return [dict(row) for row in db.execute(
-            "SELECT id, name, revision, CASE WHEN user_id = ? THEN 'owner' ELSE 'member' END AS role "
-            "FROM boards WHERE " + ACCESS_SQL + " ORDER BY id", (user.id, user.id, user.id),
+            "SELECT id, name, revision, CASE WHEN user_id = ? THEN 'owner' ELSE (SELECT role FROM board_memberships WHERE board_id = boards.id AND user_id = ?) END AS role "
+            "FROM boards WHERE " + ACCESS_SQL + " ORDER BY id", (user.id, user.id, user.id, user.id),
         ).fetchall()]
 
 

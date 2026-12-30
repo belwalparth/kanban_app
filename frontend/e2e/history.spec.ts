@@ -6,7 +6,7 @@ test('real history, grouped undo/redo, native text undo, delete notification and
   await page.request.post('/api/auth/login', { data: { username: 'user', password: 'password' } });
   const created = await page.request.post('/api/boards', { data: { name: `History ${randomUUID()}` } });
   expect(created.status()).toBe(201);
-  const { id } = await created.json();
+  const { id, name } = await created.json();
   const url = `/api/boards/${id}`;
   try {
     await page.goto(`/?board=${id}`);
@@ -63,6 +63,6 @@ test('real history, grouped undo/redo, native text undo, delete notification and
     expect((await (await page.request.get(url)).json() as BoardState).board.columns[1].cards[0].id).toBe(card.id);
   } finally {
     const saved = await page.request.get(url);
-    if (saved.ok()) expect((await page.request.delete(url, { data: { revision: (await saved.json()).revision } })).status()).toBe(204);
+    if (saved.ok()) expect((await page.request.delete(url, { data: { revision: (await saved.json()).revision, name } })).status()).toBe(204);
   }
 });

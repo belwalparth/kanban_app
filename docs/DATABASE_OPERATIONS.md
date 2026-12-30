@@ -1,5 +1,9 @@
 # Database operations
 
+Current permission hardening requires schema/floor **10**. See [the permission upgrade report](PERMISSIONS.md). Pause old writers, back up privately, rehearse on a disposable copy, then migrate and start matching frontend/backend. Migration 10 adds Member/Viewer roles, deletion provenance and pending transfer acceptance; existing creators become the board owner and existing memberships become Members. Boards, card values, frozen JSON, accounts and existing events are preserved. More than five existing assignees on a card aborts migration for Owner review; none are silently removed. A local schema-9 upgrade takes `.pre-permissions.db`. Old broad-permission applications are rejected after floor 10; rollback requires restoring the pre-upgrade database and matching image, losing subsequent writes. No hosted migration/deployment is authorized by this implementation.
+
+The phase notes below describe their historical schema levels.
+
 Phase 5 also retains schema/floor 9 with no migration or reset. Assistant previews run the existing operation engine in rolled-back transactions; no preview history persists, though PostgreSQL event-ID sequences can have gaps. Confirmation applies the signed batch against the reviewed revision. Deploy matching frontend/backend together; older frontends cannot confirm proposals. The prior release has immediate-save assistant behavior, so disable AI if reverting to it. See [assistant release verification](HARDENING_PHASE5.md). Remote release remains separately authorized.
 
 Phase 6 retains schema/floor 9 and all current data. Its lightweight sequence endpoint only reads boards through existing permissions. This phase requires no migration or reset. See [UI release verification](HARDENING_PHASE6.md); hosted release requirements below remain pending explicit authorization.

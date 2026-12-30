@@ -89,4 +89,4 @@ jobs:
           curl --fail --silent http://localhost:8003/api/health
           mkdir -p .vercel
           cp /tmp/part20-sessions.json .vercel/part20-sessions.json
-          npm --prefix frontend run test:e2e -- --workers=1 --reporter=github,line e2e/sharing-real.spec.ts e2e/allocation-real.spec.ts e2e/history-real.spec.ts e2e/assistant-real.spec.ts
+          npm --prefix frontend run test:e2e -- --workers=1 --reporter=github,line e2e/sharing-real.spec.ts e2e/allocation-real.spec.ts e2e/history-real.spec.ts e2e/assistant-real.spec.ts e2e/permissions-real.spec.ts

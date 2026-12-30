@@ -182,6 +182,8 @@ def test_legacy_sqlite_migration_preserves_saved_data(tmp_path):
     target = tmp_path / "legacy.db"
     initialize(target)
     with connection(target) as db:
+        db.execute("ALTER TABLE cards DROP COLUMN deleted_by")
+        db.execute("ALTER TABLE boards DROP COLUMN pending_owner_id")
         db.execute("DROP TABLE board_events")
         db.execute("DROP TABLE board_invitations")
         db.execute("DROP TABLE board_memberships")
@@ -252,6 +254,8 @@ def test_local_upgrade_backs_up_legacy_database(tmp_path):
     target = tmp_path / "legacy-local.db"
     initialize(target)
     with connection(target) as db:
+        db.execute("ALTER TABLE cards DROP COLUMN deleted_by")
+        db.execute("ALTER TABLE boards DROP COLUMN pending_owner_id")
         db.execute("DROP TABLE board_events")
         db.execute("DROP TABLE board_invitations")
         db.execute("DROP TABLE board_memberships")
@@ -293,6 +297,8 @@ def test_version_one_sqlite_upgrade_backs_up_board_and_preserves_revision(tmp_pa
     target = tmp_path / "version-one.db"
     initialize(target)
     with connection(target) as db:
+        db.execute("ALTER TABLE cards DROP COLUMN deleted_by")
+        db.execute("ALTER TABLE boards DROP COLUMN pending_owner_id")
         db.execute("DROP TABLE board_events")
         db.execute("DROP TABLE board_invitations")
         db.execute("DROP TABLE board_memberships")

@@ -1,9 +1,9 @@
-import type { Column } from "./board";
+import type { Column, Permission } from "./board";
 import { deriveOperations, type Operation } from './operations';
 
-export type BoardPerson = { user_id: number; name: string; role: 'owner' | 'member' };
-export type BoardState = { revision: number; board: { columns: Column[] }; people?: BoardPerson[]; change_group_id?: string | null };
-export type BoardSummary = { id: number; name: string; revision: number; role?: "owner" | "member" };
+export type BoardPerson = { user_id: number; name: string; role: 'owner' | 'member' | 'viewer' };
+export type BoardState = { revision: number; board: { columns: Column[] }; people?: BoardPerson[]; change_group_id?: string | null; role?: 'owner' | 'member' | 'viewer'; pending_owner_id?: number | null; allowed_actions?: { create_in?: Record<string, Permission>; rename_column?: Permission; restore_history?: Permission } };
+export type BoardSummary = { id: number; name: string; revision: number; role?: "owner" | "member" | "viewer" };
 export class BoardApiError extends Error {
   constructor(public status: number, public retryAfter?: string | null, public current?: unknown, public reason?: string) { super("Board request failed"); }
 }
@@ -49,8 +49,8 @@ export async function applyOperations(boardId: number, operations: Operation[]):
     headers: { "Content-Type": "application/json" }, body: JSON.stringify({ operations }),
   });
   if (!response.ok) {
-    const detail = response.status === 409 ? (await response.json()).detail : undefined;
-    throw new BoardApiError(response.status, response.headers.get('Retry-After'), detail?.current, typeof detail?.message === 'string' ? detail.message : undefined);
+    const detail = (await response.json().catch(() => null))?.detail;
+    throw new BoardApiError(response.status, response.headers.get('Retry-After'), detail?.current, typeof detail === 'string' ? detail : typeof detail?.message === 'string' ? detail.message : undefined);
   }
   return response.json();
 }

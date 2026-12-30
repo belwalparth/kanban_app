@@ -67,13 +67,17 @@ def test_two_members_share_edits_without_exposing_other_boards(store, people):
         assert private not in [b["id"] for b in listed]
         assert member.get(f"/api/boards/{private}").status_code == 404
         assert member.get(initial_url(member)).json() != {}  # Legacy route remains the member's own board.
-        assert member.get(url).json() == original
+        assert member.get(url).json()['board'] == original['board']
+        assert member.get(url).json()['revision'] == original['revision']
+        assert member.get(url).json()['role'] == 'member'
     changed = first.get(url).json()
-    changed["board"]["columns"][0]["title"] = "Shared column"
+    # Members create cards but cannot rename columns.
     changed["board"]["columns"][1]["cards"].append({"id": "member-card", "title": "Shared task", "details": "Collaborative"})
     assert apply_snapshot(first, url, changed).status_code == 200
-    assert apply_snapshot(second, url, original).status_code == 409
-    assert second.get(url).json() == owner.get(url).json()
+    # This stale snapshot would delete another Member's card, now forbidden.
+    assert apply_snapshot(second, url, original).status_code == 403
+    assert second.get(url).json()['board']['columns'][1]['cards'][0]['title'] == owner.get(url).json()['board']['columns'][1]['cards'][0]['title']
+    assert second.get(url).json()['revision'] == owner.get(url).json()['revision']
     assert outsider.get(url).status_code == 404
     members = owner.get(url + "/members").json()
     assert [m["user_id"] for m in members] == [users[1].id, users[2].id]
@@ -90,7 +94,7 @@ def test_tokens_hash_only_duplicates_replay_and_removal(store, people):
         assert token not in json.dumps(record)
     listed = owner.get(url + "/invitations")
     assert listed.headers["cache-control"] == "no-store"
-    assert listed.json() == [{key: data[key] for key in ("id", "email", "expires_at", "status")}]
+    assert listed.json() == [{key: data[key] for key in ("id", "email", "expires_at", "status", "role")}]
     assert token not in listed.text and "token_hash" not in listed.text
     assert owner.post(url + "/invitations", json={"email": "FIRST@example.test"}).status_code == 409
     for _ in range(2):
@@ -108,7 +112,7 @@ def test_tokens_hash_only_duplicates_replay_and_removal(store, people):
     assert board_id not in [b["id"] for b in first.get("/api/boards").json()]
     join(owner, first, board_id, "first@example.test")
     assert first.get(url).status_code == 200
-    assert owner.delete(url + f"/members/{users[0].id}").status_code == 400
+    assert owner.delete(url + f"/members/{users[0].id}").status_code == 422
 
 
 @pytest.mark.parametrize("verified", [False, None, "true", 1])
@@ -199,7 +203,7 @@ def test_member_ai_edit_and_removal_during_provider_request(store, people, chang
     join(owner, first, board_id, "first@example.test")
     snapshot = read_board(users[0], store, board_id)
     proposed = snapshot.board.model_copy(deep=True)
-    proposed.columns[0].title = "AI shared change"
+    proposed.columns[1].cards.append(__import__('app.models', fromlist=['Card']).Card(id='member-ai', title='AI shared change', details=''))
     class AI:
         async def complete(self, messages, **kwargs):
             return typed_assistant_reply(messages, proposed.model_dump() if changes_board else None)
@@ -225,7 +229,8 @@ def test_member_ai_edit_and_removal_during_provider_request(store, people, chang
         asyncio.run(answer_chat(ChatRequest(revision=snapshot.revision, message="Help"), users[1], store, RemovedAI(), board_id))
     assert error.value.status_code == 404
     current = read_board(users[0], store, board_id)
-    assert current.board == snapshot.board and current.revision == snapshot.revision + 1
+    from board_fixtures import board_values
+    assert board_values(current.board) == board_values(snapshot.board) and current.revision == snapshot.revision + 1
     assert users[1].id not in [person.user_id for person in current.people]
     with pytest.raises(HTTPException) as error:
         update_board(snapshot, users[1], store, board_id)
@@ -273,7 +278,8 @@ def test_authorized_members_compete_with_one_revision_winner(store, people):
     barrier = Barrier(2)
     def save(user):
         state = read_board(user, store, board_id)
-        state.board.columns[0].title = user.username
+        from app.models import Card
+        state.board.columns[1].cards.append(Card(id='revision-race', title=user.username, details=''))
         barrier.wait(timeout=10)
         try:
             return update_board(state, user, store, board_id)
@@ -283,7 +289,9 @@ def test_authorized_members_compete_with_one_revision_winner(store, people):
         results = list(pool.map(save, users[1:3]))
     assert results.count(409) == 1
     winner = next(result for result in results if result != 409)
-    assert read_board(users[0], store, board_id) == winner
+    from board_fixtures import board_values
+    assert board_values(read_board(users[0], store, board_id).board) == board_values(winner.board)
+    assert read_board(users[0], store, board_id).revision == winner.revision
 
 
 @pytest.mark.parametrize("changes_board", [False, True])
@@ -297,14 +305,15 @@ def test_member_ai_cannot_overwrite_other_members_newer_save(store, people, chan
     class AI:
         async def complete(self, messages, **kwargs):
             state = read_board(users[2], store, board_id)
-            state.board.columns[0].title = "Other member winner"
+            from app.models import Card
+            state.board.columns[1].cards.append(Card(id='winner', title='Other member winner', details=''))
             update_board(state, users[2], store, board_id)
             return typed_assistant_reply(messages, proposed.model_dump() if changes_board else None)
     with pytest.raises(HTTPException) as error:
         asyncio.run(answer_chat(ChatRequest(revision=revision, message="Help"), users[1], store, AI(), board_id))
     assert error.value.status_code == 409
     state = read_board(users[0], store, board_id)
-    assert state.revision == revision + 1 and state.board.columns[0].title == "Other member winner"
+    assert state.revision == revision + 1 and state.board.columns[1].cards[-1].title == "Other member winner"
 
 
 @pytest.fixture
@@ -332,6 +341,8 @@ def test_schema_four_preserves_existing_private_data_and_requires_verified_signi
     with connection(store) as db:
         for table, rows in before.items():
             after = [dict(row) for row in db.execute(f"SELECT * FROM {table}")]
+            if table == "boards":
+                assert all(row.pop("pending_owner_id") is None for row in after)
             if table == "google_identities":
                 assert all(row.pop("email_verified") == 0 for row in after)
             assert after == rows

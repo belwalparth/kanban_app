@@ -20,7 +20,8 @@ function changes(before: Snapshot | null, after: Snapshot | null, columns: Colum
   return values.filter(([, previous, next]) => previous !== next);
 }
 
-export function HistoryPanel({ boardId, revision, cardId, cardTitle, columns, people, pending, blocked, error, undoState, onUndo, onRedo, onRestore, onClose, onSelectCard, onReloadBoard, onSessionExpired, onAccessLost }: {
+export function HistoryPanel({ boardId, revision, cardId, cardTitle, columns, people, pending, blocked, error, undoState, onUndo, onRedo, onRestore, onClose, onSelectCard, onReloadBoard, onSessionExpired, onAccessLost, canRestoreHistory = false, onRestoreHistory }: {
+  canRestoreHistory?: boolean; onRestoreHistory?: (seq: number, cardId: string) => Promise<boolean>;
   boardId: number; revision: number; cardId?: string; cardTitle?: string; columns: Column[]; people: BoardPerson[];
   pending: boolean; blocked: boolean; error?: string; undoState: UndoState | null; onUndo: () => void; onRedo: () => void; onReloadBoard: () => void;
   onRestore: (card: DeletedCard) => Promise<boolean>; onClose: () => void;
@@ -82,7 +83,7 @@ export function HistoryPanel({ boardId, revision, cardId, cardTitle, columns, pe
   }
   return <dialog ref={dialog} className="history-panel" aria-labelledby="history-title" onCancel={event => { if (pending) event.preventDefault(); else onClose(); }}>
     <header className="history-heading"><h2 id="history-title">{cardId ? `Card history: ${cardTitle ?? 'Card'}` : 'Board history'}</h2><button className="quiet-button" disabled={pending} onClick={onClose}>Close history</button></header>
-    <p>Undo and redo apply to your card and column changes. Access and ownership changes stay in history.</p>
+    <p>Undo and redo apply to your card and column changes. Access and ownership changes stay in history. Restoring earlier values keeps only current Members and the Owner as assignees.</p>
     <div className="history-actions"><button className="quiet-button" disabled={pending || blocked || !undoState?.undo} onClick={onUndo}>Undo last change</button><button className="quiet-button" disabled={pending || blocked || !undoState?.redo} onClick={onRedo}>Redo last change</button><button className="quiet-button" disabled={pending || pagePending} onClick={() => setAttempt(value => value + 1)}>Refresh history</button></div>
     {cardId ? <button className="quiet-button" disabled={pending} onClick={() => { setTab('activity'); onSelectCard(null); }}>All board history</button> : <div className="history-actions" aria-label="History view"><button className="quiet-button" aria-pressed={!deleted} onClick={() => setTab('activity')}>Activity</button><button ref={deletedTab} className="quiet-button" aria-pressed={deleted} onClick={() => setTab('deleted')}>Deleted cards</button></div>}
     {(loadError || error) && <p role="alert">{loadError || error}</p>}
@@ -90,7 +91,7 @@ export function HistoryPanel({ boardId, revision, cardId, cardTitle, columns, pe
     {notice && <p role="status">{notice}</p>}
     {loading || !data ? <p role="status">{loadError ? 'History has not loaded.' : 'Loading history...'}</p> : deleted ? <>
       {!data.deleted.items.length && <p>No deleted cards.</p>}
-      <ul className="history-list">{data.deleted.items.map(card => <li key={card.id}><h3>{card.title}</h3><p>Deleted <time dateTime={new Date(card.deleted_at * 1000).toISOString()}>{new Date(card.deleted_at * 1000).toLocaleString()}</time></p><button className="quiet-button" disabled={pending || blocked} aria-label={`Restore ${card.title}`} onClick={async () => { if (await onRestore(card) && mounted.current) { setNotice(`${card.title} restored.`); deletedTab.current?.focus(); } }}>Restore card</button><button className="quiet-button" disabled={pending} onClick={() => { setTab('activity'); onSelectCard(card.id, card.title); }}>View card history</button></li>)}</ul>
+      <ul className="history-list">{data.deleted.items.map(card => <li key={card.id}><h3>{card.title}</h3><p>Deleted <time dateTime={new Date(card.deleted_at * 1000).toISOString()}>{new Date(card.deleted_at * 1000).toLocaleString()}</time></p><button className="quiet-button" disabled={pending || blocked || card.allowed_actions?.restore_card?.allowed === false} title={card.allowed_actions?.restore_card?.reason ?? undefined} aria-label={`Restore ${card.title}`} onClick={async () => { if (await onRestore(card) && mounted.current) { setNotice(`${card.title} restored.`); deletedTab.current?.focus(); } }}>Restore card</button><button className="quiet-button" disabled={pending} onClick={() => { setTab('activity'); onSelectCard(card.id, card.title); }}>View card history</button></li>)}</ul>
     </> : <>
       {!data.history.items.length && <p>No history recorded yet.</p>}
       <ol className="history-list">{data.history.items.map(event => <li key={event.id}>
@@ -98,6 +99,7 @@ export function HistoryPanel({ boardId, revision, cardId, cardTitle, columns, pe
         <p>{event.actor_name}{event.source === 'assistant' ? ' · Assistant' : ''} · <time dateTime={new Date(event.created_at * 1000).toISOString()}>{new Date(event.created_at * 1000).toLocaleString()}</time></p>
         {(event.after?.title || event.before?.title) && <p>{event.after?.title ?? event.before?.title}</p>}
         {!!changes(event.before, event.after, columns, people).length && <details><summary>Show changes</summary><dl>{changes(event.before, event.after, columns, people).map(([label, previous, next]) => <div key={label}><dt>{label}</dt><dd><span>Before: {previous || 'Empty'}</span><span>After: {next || 'Empty'}</span></dd></div>)}</dl></details>}
+        {canRestoreHistory && event.entity_type === "card" && event.after && event.entity_id && <button className="quiet-button" disabled={pending || blocked} onClick={async () => { if (await onRestoreHistory?.(event.seq, event.entity_id!) && mounted.current) setNotice("Earlier card values restored."); }}>Restore these values</button>}
         {!cardId && event.entity_type === 'card' && event.entity_id && <button className="quiet-button" disabled={pending} onClick={() => onSelectCard(event.entity_id, event.after?.title ?? event.before?.title)}>View card history</button>}
       </li>)}</ol>
     </>}

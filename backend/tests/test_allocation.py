@@ -83,6 +83,8 @@ def test_transfer_requires_owner_current_member_and_fresh_confirmation(store, pe
     assert owner.post(url + '/transfer-ownership', json={**body, 'revision': revision - 1}).status_code == 409
     transferred = owner.post(url + '/transfer-ownership', json=body)
     assert transferred.status_code == 200, transferred.text
+    assert owner.get(url).json()['role'] == 'owner'
+    assert first.post(url + '/transfer-ownership/accept', json={'revision': transferred.json()['revision']}).status_code == 200
     assert next(b for b in owner.get('/api/boards').json() if b['id'] == board_id)['role'] == 'member'
     assert next(b for b in first.get('/api/boards').json() if b['id'] == board_id)['role'] == 'owner'
     assert card(first, url)['assignee_ids'] == [user.id for user in users[:3]]
@@ -97,10 +99,10 @@ def test_transfer_requires_owner_current_member_and_fresh_confirmation(store, pe
 def test_delete_board_requires_owner_and_fresh_confirmation_and_cascades(store, people):
     users, (owner, first, second, outsider), board_id, url = setup_board(people)
     revision = owner.get(url).json()['revision']
-    assert first.request('DELETE', url, json={'revision': revision}).status_code == 403
-    assert outsider.request('DELETE', url, json={'revision': revision}).status_code == 404
-    assert owner.request('DELETE', url, json={'revision': revision - 1}).status_code == 409
-    assert owner.request('DELETE', url, json={'revision': revision}).status_code == 204
+    assert first.request('DELETE', url, json={'revision': revision, 'name': 'My board'}).status_code == 403
+    assert outsider.request('DELETE', url, json={'revision': revision, 'name': 'My board'}).status_code == 404
+    assert owner.request('DELETE', url, json={'revision': revision - 1, 'name': 'My board'}).status_code == 409
+    assert owner.request('DELETE', url, json={'revision': revision, 'name': 'My board'}).status_code == 204
     assert first.get(url).status_code == 404
     with connection(store) as db:
         for table in ('cards', 'board_columns', 'card_assignees', 'board_memberships', 'board_invitations', 'board_events'):
@@ -116,7 +118,8 @@ def test_departure_also_clears_deleted_card_assignments_before_restore(store, pe
     assert owner.delete(url + f'/members/{users[1].id}').status_code == 204
     deleted = owner.get(url + '/cards/allocated').json()
     assert deleted['assignee_ids'] == [users[0].id, users[2].id]
-    response = second.post(url + '/operations', json={'operations': [{'type': 'restore_card', 'id': 'allocated', 'expected_version': deleted['version']}]})
+    assert second.post(url + '/operations', json={'operations': [{'type': 'restore_card', 'id': 'allocated', 'expected_version': deleted['version']}]}).status_code == 403
+    response = owner.post(url + '/operations', json={'operations': [{'type': 'restore_card', 'id': 'allocated', 'expected_version': deleted['version']}]})
     assert response.status_code == 200
     assert card(second, url)['assignee_ids'] == [users[0].id, users[2].id]
 
@@ -127,7 +130,7 @@ def test_assignment_and_member_removal_cannot_leave_a_former_member_assigned(sto
     barrier = Barrier(2)
     def assign():
         barrier.wait(timeout=10)
-        return second.post(url + '/operations', json={'operations': [{'type': 'assign', 'id': 'allocated', 'user_id': users[1].id, 'expected_version': version}]}).status_code
+        return owner.post(url + '/operations', json={'operations': [{'type': 'assign', 'id': 'allocated', 'user_id': users[1].id, 'expected_version': version}]}).status_code
     def remove():
         barrier.wait(timeout=10)
         return owner.delete(url + f'/members/{users[1].id}').status_code
@@ -145,6 +148,8 @@ def test_schema_eight_cleans_legacy_departed_assignments_with_a_repeatable_audit
     before = owner.get(url).json()
     with connection(store) as db:
         db.execute('DROP TABLE board_events')
+        from board_fixtures import remove_permission_columns
+        remove_permission_columns(db)
         db.execute('DELETE FROM schema_migrations WHERE version >= 8')
         db.execute('UPDATE schema_compatibility SET minimum_app_schema = 7')
         db.execute('DELETE FROM board_memberships WHERE board_id = ? AND user_id = ?', (board_id, users[1].id))
@@ -158,7 +163,7 @@ def test_schema_eight_cleans_legacy_departed_assignments_with_a_repeatable_audit
     with connection(store) as db:
         assert db.execute('SELECT count(*) AS n FROM board_events WHERE board_id = ?', (board_id,)).fetchone()['n'] == 1
         assert db.execute('SELECT board_json FROM boards WHERE id = ?', (board_id,)).fetchone()['board_json'] == frozen
-        assert db.execute('SELECT minimum_app_schema FROM schema_compatibility').fetchone()['minimum_app_schema'] == 9
+        assert db.execute('SELECT minimum_app_schema FROM schema_compatibility').fetchone()['minimum_app_schema'] == 10
 
 
 def test_lifecycle_endpoints_require_a_session_origin_and_explicit_revision(people, clients):
@@ -212,7 +217,7 @@ def test_demo_import_refuses_to_discard_unmapped_assignments(store, people, tmp_
 def test_assignment_conflicts_return_current_assignees(people):
     users, (owner, first, second, outsider), board_id, url = setup_board(people)
     version = card(owner, url)['version']
-    assert first.post(url + '/operations', json={'operations': [{'type': 'unassign', 'id': 'allocated', 'user_id': users[0].id, 'expected_version': version}]}).status_code == 200
+    assert owner.post(url + '/operations', json={'operations': [{'type': 'unassign', 'id': 'allocated', 'user_id': users[0].id, 'expected_version': version}]}).status_code == 200
     stale = second.post(url + '/operations', json={'operations': [{'type': 'assign', 'id': 'allocated', 'user_id': users[0].id, 'expected_version': version}]})
     assert stale.status_code == 409
     assert stale.json()['detail']['current']['assignee_ids'] == [users[1].id, users[2].id]

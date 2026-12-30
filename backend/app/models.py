@@ -28,6 +28,8 @@ class Card(StrictModel):
     details: Annotated[str, StringConstraints(max_length=MAX_CARD_DETAILS)]
     version: Annotated[int, Field(ge=0)] = 0
     assignee_ids: list[Annotated[int, Field(gt=0)]] = Field(default_factory=list)
+    created_by: int | None = None
+    allowed_actions: dict = Field(default_factory=dict)
 
 
 class Column(StrictModel):
@@ -47,7 +49,7 @@ class Board(StrictModel):
         card_ids = [card.id for column in self.columns for card in column.cards]
         if len(card_ids) != len(set(card_ids)):
             raise ValueError("Card IDs must be unique across the board")
-        if len(self.model_dump_json().encode("utf-8")) > MAX_BOARD_BYTES:
+        if len(self.model_dump_json(exclude={'columns': {'__all__': {'cards': {'__all__': {'allowed_actions', 'created_by'}}}}}).encode("utf-8")) > MAX_BOARD_BYTES:
             raise ValueError("Board exceeds the 1 MB size limit; shorten card text or remove cards")
         return self
 
@@ -55,7 +57,7 @@ class Board(StrictModel):
 class BoardPerson(StrictModel):
     user_id: int
     name: str
-    role: Literal['owner', 'member']
+    role: Literal['owner', 'member', 'viewer']
 
 
 class BoardState(StrictModel):
@@ -63,6 +65,9 @@ class BoardState(StrictModel):
     board: Board
     people: list[BoardPerson] = Field(default_factory=list)
     change_group_id: str | None = None
+    role: Literal['owner', 'member', 'viewer'] | None = None
+    allowed_actions: dict = Field(default_factory=dict)
+    pending_owner_id: int | None = None
 
 
 class BoardName(StrictModel):
@@ -76,4 +81,4 @@ class BoardRename(BoardName):
 class BoardSummary(BoardName):
     id: int
     revision: int
-    role: Literal["owner", "member"] = "owner"
+    role: Literal["owner", "member", "viewer"] = "owner"

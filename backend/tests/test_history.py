@@ -79,16 +79,16 @@ def test_consecutive_undo_and_redo_keep_versions_monotonic_and_history(store, pe
 
 
 def test_other_users_changes_conflict_without_overwriting_and_new_actions_clear_redo(store, people):
-    _, owner, member, _, url = board(people)
+    users, owner, member, _, url = board(people)
     mutate(owner, url, create('mine'))
     mutate(member, url, create('theirs'))
     act(owner, url, 'undo')
     assert current(owner, url, 'mine')['deleted_at'] is not None
     assert current(member, url, 'theirs')['deleted_at'] is None
-    mutate(owner, url, create('branch'))
+    mutate(owner, url, create('branch'), {'type': 'assign', 'id': 'branch', 'user_id': users[1].id, 'expected_version': 0})
     assert owner.get(url + '/undo-state').json()['redo'] is None
     target = owner.get(url + '/undo-state').json()['undo']['group_id']
-    mutate(member, url, {'type': 'update_card', 'id': 'branch', 'title': 'Their edit', 'expected_version': 0})
+    mutate(member, url, {'type': 'update_card', 'id': 'branch', 'title': 'Their edit', 'expected_version': 1})
     before = owner.get(url).json()
     conflict = owner.post(url + '/undo', json={'group_id': target})
     assert conflict.status_code == 409
@@ -132,7 +132,7 @@ def test_history_is_append_only_but_explicit_board_deletion_can_cascade(store, p
     with pytest.raises((sqlite3.DatabaseError, psycopg.Error)), connection(store) as db:
         db.execute('DELETE FROM board_events')
     revision = owner.get(url).json()['revision']
-    assert owner.request('DELETE', url, json={'revision': revision}).status_code == 204
+    assert owner.request('DELETE', url, json={'revision': revision, 'name': 'My board'}).status_code == 204
 
 
 def test_assistant_request_is_one_undo_step_with_assistant_source(store, people):
@@ -202,7 +202,8 @@ def test_noop_steps_can_be_undone_and_redone_between_other_own_changes(store, pe
 
 def test_undo_refuses_a_missing_destination_anchor_and_history_validates_cursors(store, people):
     _, owner, member, outsider, url = board(people)
-    mutate(owner, url, create('anchor'), create('moved'))
+    mutate(member, url, create('anchor'))
+    mutate(owner, url, create('moved'))
     mutate(owner, url, {'type': 'move_card', 'id': 'moved', 'column_id': 'done', 'expected_version': 0})
     mutate(member, url, {'type': 'delete_card', 'id': 'anchor', 'expected_version': 0})
     target = owner.get(url + '/undo-state').json()['undo']['group_id']
@@ -215,10 +216,10 @@ def test_undo_refuses_a_missing_destination_anchor_and_history_validates_cursors
 
 
 def test_another_actors_edit_then_undo_still_conflicts_even_when_values_match(store, people):
-    _, owner, member, _, url = board(people)
-    mutate(owner, url, create('same'))
+    users, owner, member, _, url = board(people)
+    mutate(owner, url, create('same'), {'type': 'assign', 'id': 'same', 'user_id': users[1].id, 'expected_version': 0})
     target = owner.get(url + '/undo-state').json()['undo']['group_id']
-    mutate(member, url, {'type': 'update_card', 'id': 'same', 'title': 'Other', 'expected_version': 0})
+    mutate(member, url, {'type': 'update_card', 'id': 'same', 'title': 'Other', 'expected_version': 1})
     act(member, url, 'undo')
     assert current(owner, url, 'same')['title'] == 'same'
     assert owner.post(url + '/undo', json={'group_id': target}).status_code == 409
@@ -270,6 +271,8 @@ def test_schema_nine_preserves_old_audit_payloads_and_marks_card_history(store, 
         db.execute('DROP INDEX board_events_actor')
         for column in ('action', 'related_group_id', 'entity_type', 'entity_id'):
             db.execute(f'ALTER TABLE board_events DROP COLUMN {column}')
+        from board_fixtures import remove_permission_columns
+        remove_permission_columns(db)
         db.execute('DELETE FROM schema_migrations WHERE version = 9')
         db.execute('UPDATE schema_compatibility SET minimum_app_schema = 8')
         group = uuid.uuid4().hex
@@ -282,6 +285,6 @@ def test_schema_nine_preserves_old_audit_payloads_and_marks_card_history(store, 
     with connection(store) as db:
         after = [dict(row) for row in db.execute('SELECT * FROM board_events ORDER BY id')]
         assert [{key: row[key] for key in before[0]} for row in after] == before
-        assert db.execute('SELECT minimum_app_schema FROM schema_compatibility').fetchone()['minimum_app_schema'] == 9
+        assert db.execute('SELECT minimum_app_schema FROM schema_compatibility').fetchone()['minimum_app_schema'] == 10
     assert owner.get(url + '/history?card_id=legacy').json()['items'][0]['operation'] == 'unassign'
     assert owner.get(url + '/undo-state').json()['undo'] is None

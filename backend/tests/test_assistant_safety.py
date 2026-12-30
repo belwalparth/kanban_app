@@ -149,7 +149,8 @@ def test_invalid_model_operations_never_become_confirmable(client, assistant, op
     before = client.get(url).json()
     assistant.result = {'reply': 'Change.', 'operations': [operation]}
     result = client.post(url + '/chat', json={'revision': before['revision'], 'message': 'Help'})
-    assert result.status_code == 502
+    assert result.status_code == {'delete_card': 422 if operation.get('id') == 'unknown' else 409, 'assign': 422, 'transfer_ownership': 502}[operation['type']]
+    assert 'confirmation_token' not in result.json()
     assert client.get(url).json() == before
 
 
@@ -215,10 +216,11 @@ def test_member_preview_and_confirmation_on_both_databases(store, people, invali
     before = member.get(url).json()
     class AI:
         async def complete(self, *args, **kwargs):
-            return json.dumps({'reply': 'Review the name.', 'operations': [{'type': 'rename_column', 'id': 'backlog', 'title': 'Reviewed', 'expected_version': 0}]})
+            return json.dumps({'reply': 'Review the name.', 'operations': [{'type': 'create_card', 'id': 'reviewed-member-card', 'title': 'Reviewed', 'column_id': 'todo'}]})
     api(member).dependency_overrides[get_ai_client] = lambda: AI()
     proposal = preview(member, url)
-    assert owner.get(url).json() == before
+    assert owner.get(url).json()['board'] == before['board']
+    assert owner.get(url).json()['revision'] == before['revision']
     if invalidate == 'removed':
         assert owner.delete(url + f'/members/{users[1].id}').status_code == 204
     elif invalidate == 'changed':
@@ -228,4 +230,4 @@ def test_member_preview_and_confirmation_on_both_databases(store, people, invali
     expected = {'none': 200, 'removed': 404, 'changed': 409, 'other-account': 422}[invalidate]
     assert response.status_code == expected, response.text
     current = owner.get(url).json()
-    assert current['board']['columns'][0]['title'] == ('Reviewed' if invalidate == 'none' else 'Backlog')
+    assert bool(current['board']['columns'][1]['cards']) == (invalidate == 'none')

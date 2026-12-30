@@ -75,7 +75,7 @@ def test_question_sends_canonical_board_question_and_bounded_history(signed_in, 
     messages, options = ai.calls[0]
     assert messages[0]["role"] == "system"
     assert len(messages) == 2
-    assert json.loads(messages[-1]["content"]) == {'current_request': 'How many cards are there?', 'untrusted_context': {'board': original['board'], 'people': original['people'], 'history': history}}
+    assert json.loads(messages[-1]["content"]) == {'current_request': 'How many cards are there?', 'requesting_user': {'user_id': signed_in.get('/api/auth/session').json()['id'], 'role': 'owner'}, 'untrusted_context': {'board': original['board'], 'people': original['people'], 'history': history}}
     assert options["response_format"] == RESPONSE_FORMAT
     assert options["max_tokens"] == 8192
     assert signed_in.get(initial_url(signed_in)).json() == original
@@ -147,7 +147,7 @@ def test_invalid_ai_response_rejects_the_entire_update(signed_in, ai, invalid):
     elif invalid == "bad-reply": ai.result["reply"] = ""
     elif invalid == "bad-details": operations[0]['details'] = 123
     response = signed_in.post(initial_url(signed_in) + "/chat", json=question(signed_in))
-    assert response.status_code == 502
+    assert response.status_code == (409 if invalid == "duplicate-card" else 502)
     assert "PRIVATE" not in response.text
     assert signed_in.get(initial_url(signed_in)).json() == original
 
@@ -237,7 +237,8 @@ def test_second_user_chat_cannot_change_first_user_board(signed_in, ai):
         other.cookies.set(SESSION_COOKIE, cookie)
         response = other.post(initial_url(other) + "/chat", json={"revision": 0, "message": "Rename backlog"})
         assert response.status_code == 200
-        assert other.get(initial_url(other)).json()['board'] == original['board']
+        assert contents(Board.model_validate(other.get(initial_url(other)).json()['board'])) == contents(Board.model_validate(original['board']))
+        assert all(card['created_by'] == owner for column in other.get(initial_url(other)).json()['board']['columns'] for card in column['cards'])
         response = other.post(initial_url(other) + '/chat/confirm', json={'token': response.json()['confirmation_token']})
         assert response.status_code == 200
         canonical = other.get(initial_url(other)).json()

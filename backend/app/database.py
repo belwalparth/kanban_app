@@ -16,7 +16,7 @@ from app.models import Board, User, MAX_CARD_TITLE, MAX_CARD_DETAILS, MAX_CARD_I
 SEED_PATH = Path(__file__).with_name("seed.json")
 Database = Path | str
 GOOGLE_ISSUER = "https://accounts.google.com"
-SCHEMA_VERSIONS = (1, 2, 3, 4, 5, 6, 7, 8, 9)
+SCHEMA_VERSIONS = (1, 2, 3, 4, 5, 6, 7, 8, 9, 10)
 REQUEST_DATABASES = ContextVar('request_databases', default=None)
 
 
@@ -103,7 +103,8 @@ def begin_write(db, target: Database):
 
 
 def board_value(board: Board, target: Database):
-    return Jsonb(board.model_dump()) if is_postgres(target) else board.model_dump_json()
+    exclude = {'columns': {'__all__': {'cards': {'__all__': {'allowed_actions', 'created_by'}}}}}
+    return Jsonb(board.model_dump(exclude=exclude)) if is_postgres(target) else board.model_dump_json(exclude=exclude)
 
 
 def decode_board(value) -> Board:
@@ -161,6 +162,10 @@ def verify_schema_contract(db, *, events=True) -> None:
     db.execute('SELECT board_id,card_id,user_id,assigned_by,assigned_at FROM card_assignees LIMIT 0')
     db.execute('SELECT board_id,source_revision,active FROM normalized_boards LIMIT 0')
     if events:
+        db.execute('SELECT role FROM board_memberships LIMIT 0')
+        db.execute('SELECT role FROM board_invitations LIMIT 0')
+        db.execute('SELECT pending_owner_id FROM boards LIMIT 0')
+        db.execute('SELECT deleted_by FROM cards LIMIT 0')
         db.execute('SELECT id,board_id,seq,actor_id,source,group_id,operation,before_json,after_json,created_at,action,related_group_id,entity_type,entity_id FROM board_events LIMIT 0')
 
 
@@ -188,6 +193,9 @@ def migrate(target: Database, *, expand_only=False) -> None:
             if version == 7:
                 from app.normalization import backfill_boards
                 backfill_boards(db, target)
+            if version == 10 and db.execute('''SELECT 1 FROM card_assignees GROUP BY board_id,card_id
+                HAVING COUNT(*) > 5 LIMIT 1''').fetchone():
+                raise ValueError('Some cards have more than 5 assignees; the Owner must reduce them before upgrading')
             engine = "postgres" if is_postgres(target) else "sqlite"
             sql = Path(__file__).with_name("migrations").joinpath(f"{version:03}_{engine}.sql").read_text()
             execute_migration(db, target, sql)
@@ -225,7 +233,7 @@ def initialize(path: Database, *, demo: bool = True) -> None:
             elif versioned:
                 versions = [row["version"] for row in db.execute("SELECT version FROM schema_migrations").fetchall()]
                 if versions and sorted(versions) == list(range(1, max(versions) + 1)) and max(versions) < max(SCHEMA_VERSIONS):
-                    suffix = {1: ".pre-oauth.db", 2: ".pre-multiple-boards.db", 3: ".pre-sharing.db", 4: '.pre-safety.db', 7: '.pre-allocation.db', 8: '.pre-history.db'}.get(max(versions), '.pre-normalization.db')
+                    suffix = {1: ".pre-oauth.db", 2: ".pre-multiple-boards.db", 3: ".pre-sharing.db", 4: '.pre-safety.db', 7: '.pre-allocation.db', 8: '.pre-history.db', 9: '.pre-permissions.db'}.get(max(versions), '.pre-normalization.db')
                     backup = Path(str(path) + suffix)
                     if backup.exists():
                         raise RuntimeError("Upgrade backup already exists; migrate explicitly with a new backup path")

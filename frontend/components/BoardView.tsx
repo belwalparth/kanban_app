@@ -17,7 +17,7 @@ import { addCardToColumn, createCard, deleteCardFromColumn, editCardInColumn, mo
 export function BoardView({ boardId, name, userId, locked, onSessionExpired, onPendingChange, onDraftChange, onRevisionChange, onAccessLost, chatMemory, onChatMemoryChange }: {
   boardId: number; name: string; userId?: number; locked: boolean; onSessionExpired?: () => void;
   onPendingChange: (pending: boolean) => void; onDraftChange: (dirty: boolean) => void;
-  onRevisionChange: (id: number, revision: number) => void; onAccessLost: (id: number) => void;
+  onRevisionChange: (id: number, revision: number, role?: 'owner' | 'member' | 'viewer') => void; onAccessLost: (id: number) => void;
   chatMemory?: ChatMemory; onChatMemoryChange: (memory: ChatMemory) => void;
 }) {
   type Editor = { columnId: string; card?: Card; draftId?: string; draft?: { title: string; details: string; columnId: string; assigneeIds: number[] }; failed?: boolean };
@@ -46,7 +46,7 @@ export function BoardView({ boardId, name, userId, locked, onSessionExpired, onP
   const columnsRegion = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => () => { editorOpen.current = false; historyOpen.current = false; moving.current = false; dirtyColumns.current.clear(); onDraftChange(false); onPendingChange(false); }, [onDraftChange, onPendingChange]);
   const canRefresh = useCallback(() => !locked && !dragging.current, [locked]);
-  const { state, loading, saving, chatting, blocked, error, save, reload, chat, confirm, finishChat, operate, undo, redo, undoState, lastChangeGroup, reloadHistory, isPending, getCanonical } = useBoard(onSessionExpired, boardId, onPendingChange, onRevisionChange, onAccessLost, canRefresh);
+  const { state, loading, saving, chatting, blocked, error, save, reload, chat, confirm, finishChat, operate, undo, redo, undoState, lastChangeGroup, reloadHistory, isPending, getCanonical, restoreHistory } = useBoard(onSessionExpired, boardId, onPendingChange, onRevisionChange, onAccessLost, canRefresh);
   useEffect(() => {
     if (!saving && !recovery.length && !hasProposal) return;
     const warn = (event: BeforeUnloadEvent) => { event.preventDefault(); event.returnValue = ''; };
@@ -60,12 +60,14 @@ export function BoardView({ boardId, name, userId, locked, onSessionExpired, onP
   function changeMove(next: typeof move) { moving.current = !!next; setMove(next); reportDraft(); }
   const columns = state?.board.columns ?? [], people = state?.people ?? [];
   const busy = loading || blocked || locked;
+  const viewer = state?.role === 'viewer';
+  const createIn = state?.allowed_actions?.create_in;
   const historyBusy = busy || saving || chatting;
   const revert = useCallback(async (action: 'undo' | 'redo', groupId?: string) => {
-    if (historyBusy || editorOpen.current || moving.current) return;
+    if (historyBusy || viewer || editorOpen.current || moving.current) return;
     const target = groupId ?? undoState?.[action]?.group_id;
     if (target && await (action === 'undo' ? undo(target) : redo(target)) === 'saved') setAnnouncement(action === 'undo' ? 'Change undone.' : 'Change redone.');
-  }, [historyBusy, undoState, undo, redo]);
+  }, [historyBusy, viewer, undoState, undo, redo]);
   useEffect(() => {
     const shortcut = (event: KeyboardEvent) => {
       if (!(event.ctrlKey || event.metaKey) || event.altKey || event.key.toLowerCase() !== 'z' || event.defaultPrevented || historyBusy || editorOpen.current || moving.current) return;
@@ -109,6 +111,7 @@ export function BoardView({ boardId, name, userId, locked, onSessionExpired, onP
     const source = columns.find(column => column.cards.some(card => card.id === event.active.data.current?.cardId));
     const card = source?.cards.find(item => item.id === event.active.data.current?.cardId);
     if (!source || !card || isPending(card.id)) return;
+    if (card.allowed_actions?.move_to?.[destination.columnId]?.allowed === false) { setAnnouncement(card.allowed_actions.move_to[destination.columnId].reason ?? 'Move not permitted'); return; }
     const target = columns.find(column => column.id === destination.columnId)!;
     const remaining = target.cards.filter(item => item.id !== card.id);
     const position = destination.beforeId ? remaining.findIndex(item => item.id === destination.beforeId) : remaining.length;
@@ -131,7 +134,8 @@ export function BoardView({ boardId, name, userId, locked, onSessionExpired, onP
     const before = columns.map(column => ({ ...column, cards: column.cards.map(item => item.id === card?.id ? { ...item, version: card.version } : item) }));
     const savedDraft: Editor = { ...editor, draft: { title, details, columnId: target, assigneeIds }, failed: true };
     savingDrafts.current++;
-    const request = save(card ? moveCardBetweenColumns(editCardInColumn(before, currentColumn!.id, card.id, { title: title.trim(), details: details.trim(), assignee_ids: assigneeIds }), currentColumn!.id, target, card.id) : addCardToColumn(before, target, title.trim(), details.trim(), editor.draftId, assigneeIds), before);
+    const assignments = [...assigneeIds].sort((a, b) => a === userId ? -1 : b === userId ? 1 : a - b);
+    const request = save(card ? moveCardBetweenColumns(editCardInColumn(before, currentColumn!.id, card.id, { title: title.trim(), details: details.trim(), assignee_ids: assignments }), currentColumn!.id, target, card.id) : addCardToColumn(before, target, title.trim(), details.trim(), editor.draftId, assignments), before);
     changeEditor(null);
     const result = await request;
     if (!alive.current) return;
@@ -164,10 +168,11 @@ export function BoardView({ boardId, name, userId, locked, onSessionExpired, onP
   return <>
     <div className="board-toolbar"><h1 title={name}>{name}</h1><label className="search-label"><svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true"><circle cx="8.5" cy="8.5" r="5.5" fill="none" stroke="currentColor" strokeWidth="1.5" /><path d="m13 13 4 4" stroke="currentColor" strokeWidth="1.5" /></svg><span className="sr-only">Search cards</span><input type="search" aria-label="Search cards" placeholder="Search cards" value={query} onChange={event => setQuery(event.target.value)} /></label>
       <label className="assignee-filter"><span className="sr-only">Assignee</span><select aria-label="Filter by assignee" value={assigneeFilter} onChange={event => setAssigneeFilter(event.target.value)}><option value="all">All assignees</option><option value="me">Assigned to me</option><option value="unassigned">Unassigned</option>{people.map(person => <option key={person.user_id} value={person.user_id}>{person.name}</option>)}</select></label>
-      <div className="board-history-actions"><button className="quiet-button" disabled={historyBusy || !!editor || !undoState?.undo} title="Undo (Ctrl/Cmd+Z)" onClick={() => void revert('undo')}>Undo</button><button className="quiet-button" disabled={historyBusy || !!editor || !undoState?.redo} title="Redo (Shift+Ctrl/Cmd+Z)" onClick={() => void revert('redo')}>Redo</button><button id="board-history-button" aria-label="Board history" className="quiet-button" disabled={historyBusy || !!editor} onClick={() => changeHistory({})}>History</button><details className="members-menu"><summary>Members</summary><ul>{people.map(person => <li key={person.user_id}>{person.name}{person.role === "owner" ? " (Owner)" : ""}</li>)}</ul></details></div>
+      <div className="board-history-actions"><button className="quiet-button" disabled={historyBusy || viewer || !!editor || !undoState?.undo} title="Undo (Ctrl/Cmd+Z)" onClick={() => void revert('undo')}>Undo</button><button className="quiet-button" disabled={historyBusy || viewer || !!editor || !undoState?.redo} title="Redo (Shift+Ctrl/Cmd+Z)" onClick={() => void revert('redo')}>Redo</button><button id="board-history-button" aria-label="Board history" className="quiet-button" disabled={historyBusy || !!editor} onClick={() => changeHistory({})}>History</button><details className="members-menu"><summary>Members</summary><ul>{people.map(person => <li key={person.user_id}>{person.name}{person.role === "owner" ? " (Owner)" : ""}</li>)}</ul></details></div>
       <button className="quiet-button assistant-launcher" aria-expanded={assistantOpen} aria-controls="assistant-panel" disabled={!!editor || locked} onClick={() => { setAssistantOpen(true); }}>Board assistant</button>
-      <button className="primary-button" disabled={busy} onClick={() => changeEditor({ columnId: mobileColumn })}><span aria-hidden="true">+</span>Add card</button>
+      <button className="primary-button" disabled={busy || viewer} title={viewer ? "Viewers have read-only access" : undefined} onClick={() => changeEditor({ columnId: createIn?.[mobileColumn]?.allowed === false ? "backlog" : mobileColumn })}><span aria-hidden="true">+</span>Add card</button>
     </div>
+    {viewer && <p>You have read-only access. You can view cards, people and history.</p>}
     <div className="board-summary"><span aria-label={`${total} cards on this board`}>{total} cards</span><span className="board-completion" role="progressbar" aria-label="Project progress" aria-valuenow={progress} aria-valuemin={0} aria-valuemax={100}><span className="completion-track" aria-hidden="true"><i style={{ width: `${progress}%` }} /></span>{complete} done</span><p role="status" data-state={error ? 'error' : saving || chatting ? 'working' : 'saved'}>{saving ? 'Saving changes...' : chatting ? 'AI request in progress...' : loading ? 'Loading your board...' : error ? 'Some changes were not saved.' : 'Your board is saved.'}</p></div>
     {error && !editor && !move && <div className="board-error"><p role="alert">{error}</p><button className="quiet-button" disabled={saving || chatting || loading} onClick={reload}>Reload board</button></div>}
     {undoState?.error && <p role="alert">{undoState.error} <button className="quiet-button" onClick={reloadHistory}>Reload history</button></p>}
@@ -190,16 +195,16 @@ export function BoardView({ boardId, name, userId, locked, onSessionExpired, onP
           screenReaderInstructions: { draggable: 'Press Space to pick up a card. Use arrow keys to move it, Space to drop, and Escape to cancel. You can also use Move to.' },
         }}>
         <div ref={columnsRegion} className="board-scroll" role="region" aria-label="Kanban columns" tabIndex={0}><div className="board-grid">{columns.map(column => <BoardColumn key={column.id} column={column} selected={mobileColumn === column.id}>
-          <div className="column-header"><ColumnTitle columnId={column.id} title={column.title} version={column.version} disabled={busy || isPending(column.id, true)} onEditingChange={onColumnDraftChange} onRename={async (title, expectedVersion) => { const before = columns.map(item => item.id === column.id ? { ...item, version: expectedVersion } : item); const result = await save(renameColumnTitle(before, column.id, title), before); return { saved: result === 'saved', version: result === 'conflict' ? getCanonical()?.board.columns.find(item => item.id === column.id)?.version : undefined }; }} /><span className="card-count" aria-label={`${column.cards.filter(matches).length} cards`}>{column.cards.filter(matches).length}</span></div>
-          <button className="add-card-button" disabled={busy} aria-label={`Add card to ${column.title}`} onClick={() => changeEditor({ columnId: column.id })}>+ Add card</button>
+          <div className="column-header"><ColumnTitle columnId={column.id} title={column.title} version={column.version} disabled={busy || isPending(column.id, true) || state.allowed_actions?.rename_column?.allowed === false} onEditingChange={onColumnDraftChange} onRename={async (title, expectedVersion) => { const before = columns.map(item => item.id === column.id ? { ...item, version: expectedVersion } : item); const result = await save(renameColumnTitle(before, column.id, title), before); return { saved: result === 'saved', version: result === 'conflict' ? getCanonical()?.board.columns.find(item => item.id === column.id)?.version : undefined }; }} /><span className="card-count" aria-label={`${column.cards.filter(matches).length} cards`}>{column.cards.filter(matches).length}</span></div>
+          <button className="add-card-button" disabled={busy || createIn?.[column.id]?.allowed === false} title={createIn?.[column.id]?.reason ?? undefined} aria-label={`Add card to ${column.title}`} onClick={() => changeEditor({ columnId: column.id })}>+ Add card</button>
           <SortableContext items={column.cards.filter(matches).map(card => `card:${card.id}`)} strategy={verticalListSortingStrategy}><div className={`card-list${drop?.columnId === column.id && !drop.beforeId ? ' insert-end' : ''}`}>{column.cards.filter(matches).map(card => <BoardCard key={card.id} card={card} columnId={column.id} people={people} pending={isPending(card.id)} disabled={busy} insertion={drop?.beforeId === card.id} onEdit={() => changeEditor({ columnId: column.id, card })} onMove={() => changeMove({ columnId: column.id, card })} onHistory={() => changeHistory({ cardId: card.id, title: card.title })} onDelete={async () => { if (await save(deleteCardFromColumn(columns, column.id, card.id)) === 'saved' && lastChangeGroup.current) setDeletedNotice({ text: `${card.title} deleted.`, groupId: lastChangeGroup.current }); }} />)}{!column.cards.some(matches) && <p className="empty-state">{query || assigneeFilter !== 'all' ? 'No matching cards.' : 'No cards'}</p>}</div></SortableContext>
         </BoardColumn>)}</div></div>
       </DndContext>
       <ChatSidebar open={assistantOpen} onClose={() => setAssistantOpen(false)} pending={chatting} disabled={saving || loading || blocked || locked || !!editor} revision={state.revision} onSend={sendChat} onConfirm={confirmChat} onProposalChange={onProposalChange} onSettled={finishChat} initialMemory={chatMemory} onMemoryChange={onChatMemoryChange} />
     </div>
     <p aria-live="polite" className="sr-only">{announcement}</p>
-    {history && <HistoryPanel boardId={boardId} revision={state.revision} cardId={history.cardId} cardTitle={history.title} columns={columns} people={people} pending={saving || chatting || loading || locked} blocked={blocked} error={error} undoState={undoState} onUndo={() => void revert('undo')} onRedo={() => void revert('redo')} onReloadBoard={reload} onRestore={async card => await operate([{ type: 'restore_card', id: card.id, expected_version: card.version }]) === 'saved'} onClose={() => changeHistory(null)} onSelectCard={(cardId, title) => changeHistory(cardId ? { cardId, title } : {})} onSessionExpired={onSessionExpired} onAccessLost={onAccessLost} />}
-    {editor && <CardEditor key={editor.card?.id ?? editor.draftId} draft={editor.draft} card={editor.card} columnId={editor.columnId} columns={columns} people={people} pending={editorPending || loading || locked} saveDisabled={blocked || !!editor.card && !columns.some(column => column.cards.some(card => card.id === editor.card!.id))} error={editor.card && !columns.some(column => column.cards.some(card => card.id === editor.card!.id)) ? 'This card was removed. Copy any text you need, then cancel this edit.' : editor.failed ? error : undefined} onReload={reload} onSave={saveCard} onClose={() => changeEditor(null)} />}
+    {history && <HistoryPanel boardId={boardId} revision={state.revision} cardId={history.cardId} cardTitle={history.title} columns={columns} people={people} pending={saving || chatting || loading || locked} blocked={blocked} error={error} canRestoreHistory={state.allowed_actions?.restore_history?.allowed ?? false} onRestoreHistory={async (seq, cardId) => await restoreHistory(seq, cardId) === "saved"} undoState={viewer ? null : undoState} onUndo={() => void revert('undo')} onRedo={() => void revert('redo')} onReloadBoard={reload} onRestore={async card => await operate([{ type: 'restore_card', id: card.id, expected_version: card.version }]) === 'saved'} onClose={() => changeHistory(null)} onSelectCard={(cardId, title) => changeHistory(cardId ? { cardId, title } : {})} onSessionExpired={onSessionExpired} onAccessLost={onAccessLost} />}
+    {editor && <CardEditor key={editor.card?.id ?? editor.draftId} draft={editor.draft} card={editor.card ? { ...editor.card, allowed_actions: columns.flatMap(column => column.cards).find(card => card.id === editor.card!.id)?.allowed_actions } : undefined} columnId={editor.columnId} columns={columns} people={people} createIn={createIn} userId={userId} pending={editorPending || loading || locked} saveDisabled={blocked || viewer || !!editor.card && !columns.some(column => column.cards.some(card => card.id === editor.card!.id))} error={editor.card && !columns.some(column => column.cards.some(card => card.id === editor.card!.id)) ? 'This card was removed. Copy any text you need, then cancel this edit.' : editor.failed ? error : undefined} onReload={reload} onSave={saveCard} onClose={() => changeEditor(null)} />}
     {move && <MoveCard card={move.card} columnId={move.columnId} columns={columns} pending={isPending(move.card.id)} error={error} onMove={(column, position) => moveCard(move.card, column, position)} onClose={() => changeMove(null)} />}
   </>;
 }

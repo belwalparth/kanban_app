@@ -2,6 +2,8 @@
 
 Read root `Agents.md`, `README.md` and `docs/Plan.md`. Phase 6 is complete. The user explicitly started Phase 5; follow `docs/HARDENING_PHASE5.md` while preserving the approved practical board design. Stop after full verification, commit/push and wait for approval before Phase 7. Remote reset/migration/deployment remains separately authorized only.
 
+The later permission specification supersedes broad Member permissions below. Schema 10 returns current actor roles and per-card allowed actions/reasons. Respect these in the editor, movement, assignments, history and management controls, preserving drafts when access changes. Viewers can read history; only current Members/Owner can be assigned, at most five. Members self-assign only unassigned cards. Ownership requires the nominated Member's acceptance; board deletion requires typing its name. The server remains authoritative. See `docs/PERMISSIONS.md`; preserve the approved layout.
+
 ## Architecture and visual rules
 
 Latest user revision: preserve the board format, give the sign-in homepage more human character with Anthropic's frontend-design skill, replace the blue/purple theme with charcoal/olive/ochre, and remove horizontal scrolling. `docs/PHASE6_HUMAN_REVISION.md` supersedes the earlier palette, single-font sign-in, plain-form-only and horizontal-lane-scroll directions below. The sign-in introduction uses system Georgia; controls/workspace retain self-hosted Source Sans 3. Five desktop lanes share available width, mobile lanes stack vertically and the selector jumps to a lane. The assistant sits below the board below 1700px, then docks right. Management controls wrap. All interaction/security contracts remain.

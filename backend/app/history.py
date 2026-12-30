@@ -4,6 +4,8 @@ import uuid
 from typing import Annotated, Literal
 from fastapi import APIRouter, HTTPException, Query
 from pydantic import StringConstraints
+from pydantic import Field
+from app.authorization import board_context, require_authorized, card_actions
 from app.boards import BoardId, CurrentUser, DatabasePath, check_board_access, apply_in_transaction
 from app.database import begin_read, begin_write, connection
 from app.events import append_event, card_snapshot, column_snapshot
@@ -90,7 +92,7 @@ def inverse_operations(db, board_id, events):
     orders = {row['id']: [] for row in db.execute('SELECT id FROM board_columns WHERE board_id = ?', (board_id,))}
     for row in db.execute('SELECT id,column_id FROM cards WHERE board_id = ? AND deleted_at IS NULL ORDER BY position,id', (board_id,)):
         orders[row['column_id']].append(row['id'])
-    members = {row['user_id'] for row in db.execute('SELECT user_id FROM boards WHERE id = ? UNION SELECT user_id FROM board_memberships WHERE board_id = ?', (board_id, board_id))}
+    members = {row['user_id'] for row in db.execute("SELECT user_id FROM boards WHERE id = ? UNION SELECT user_id FROM board_memberships WHERE board_id = ? AND role = 'member'", (board_id, board_id))}
     columns = {row['id']: row['version'] for row in db.execute('SELECT id,version FROM board_columns WHERE board_id = ?', (board_id,))}
     operations = []
     def placement(id, snapshot):
@@ -135,6 +137,7 @@ def inverse_operations(db, board_id, events):
 
 
 def perform(db, path, board_id, user, action, target):
+    require_authorized(user.id, 'change_history', board_context(db, board_id, user.id))
     undo, redo, inactive, status = stacks(db, board_id, user.id)
     entries = undo if action == 'undo' else redo
     if not entries or entries[-1][1] != target.group_id:
@@ -152,7 +155,7 @@ def perform(db, path, board_id, user, action, target):
     if not latest:
         append_event(db, board_id, user.id, 'noop', None, None, group_id, action=action, related_group_id=root)
     db.execute('UPDATE boards SET revision = revision + 1 WHERE id = ?', (board_id,))
-    result = read_normalized(db, board_id)
+    result = read_normalized(db, board_id, actor_id=user.id)
     result.change_group_id = group_id
     return result
 
@@ -216,6 +219,46 @@ def deleted_cards(board_id: BoardId, user: CurrentUser, path: DatabasePath,
         if before_time is not None:
             where += ' AND (deleted_at < ? OR (deleted_at = ? AND id < ?))'
             values += [before_time, before_time, before_id]
-        rows = db.execute(f'SELECT id,title,column_id,version,deleted_at FROM cards WHERE {where} ORDER BY deleted_at DESC,id DESC LIMIT ?', (*values, limit + 1)).fetchall()
-        items = [dict(row) for row in rows[:limit]]
+        rows = db.execute(f'SELECT * FROM cards WHERE {where} ORDER BY deleted_at DESC,id DESC LIMIT ?', (*values, limit + 1)).fetchall()
+        context = board_context(db, board_id, user.id)
+        items = [{**dict(row), 'allowed_actions': card_actions(user.id, context, card_snapshot(db, board_id, row['id']))} for row in rows[:limit]]
         return {'items': items, 'next_cursor': {'deleted_at': items[-1]['deleted_at'], 'id': items[-1]['id']} if len(rows) > limit else None}
+
+
+class HistoryRestore(StrictModel):
+    expected_version: Annotated[int, Field(ge=0, le=2**63 - 1)]
+
+
+@router.post('/boards/{board_id}/history/{seq}/restore', response_model=BoardState)
+def restore_values(board_id: BoardId, seq: Annotated[int, Field(gt=0, le=2**63 - 1)], data: HistoryRestore,
+                   user: CurrentUser, path: DatabasePath):
+    with connection(path) as db:
+        begin_write(db, path)
+        context = check_board_access(db, path, board_id, user.id)
+        require_authorized(user.id, 'restore_history', context)
+        event = db.execute("SELECT * FROM board_events WHERE board_id = ? AND seq = ? AND entity_type = 'card'", (board_id, seq)).fetchone()
+        if event is None:
+            raise HTTPException(404, 'Card history not found')
+        target = json.loads(event['after_json'])
+        if target is None:
+            raise HTTPException(422, 'Choose an event with saved card values')
+        card = card_snapshot(db, board_id, event['entity_id'])
+        if card is None:
+            raise HTTPException(404, 'Card not found')
+        common = {'id': card['id'], 'expected_version': data.expected_version}
+        operations = []
+        if card['deleted_at'] is not None:
+            operations.append({**common, 'type': 'restore_card'})
+        operations.append({**common, 'type': 'update_card', 'title': target['title'], 'details': target['details']})
+        if card['column_id'] != target['column_id']:
+            operations.append({**common, 'type': 'move_card', 'column_id': target['column_id']})
+        # Restore only assignable people; do not silently reinstate former collaborators.
+        eligible = {row['user_id'] for row in db.execute("SELECT user_id FROM boards WHERE id = ? UNION SELECT user_id FROM board_memberships WHERE board_id = ? AND role = 'member'", (board_id, board_id))}
+        old, wanted = set(card['assignee_ids']), set(target['assignee_ids']) & eligible
+        operations.extend({**common, 'type': 'unassign', 'user_id': uid} for uid in sorted(old - wanted))
+        operations.extend({**common, 'type': 'assign', 'user_id': uid} for uid in sorted(wanted - old))
+        if target['deleted_at'] is not None:
+            operations.append({**common, 'type': 'delete_card'})
+        result = apply_in_transaction(db, path, board_id, user, OperationBatch(operations=operations))
+        db.commit()
+        return result

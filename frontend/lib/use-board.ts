@@ -1,4 +1,5 @@
 "use client";
+import { restoreHistoryValues } from "./history-api";
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { BoardApiError, rateLimitMessage, loadBoard, loadSequence, saveBoard, applyOperations, type BoardState } from './board-api';
@@ -10,7 +11,7 @@ import { sendChat, confirmChat, type ChatMessage, type ChatResult, type ChatResp
 
 type Outcome = 'saved' | 'failed' | 'conflict';
 export function useBoard(onSessionExpired: (() => void) | undefined, boardId: number,
-  onPendingChange: (pending: boolean) => void, onRevisionChange: (id: number, revision: number) => void,
+  onPendingChange: (pending: boolean) => void, onRevisionChange: (id: number, revision: number, role?: 'owner' | 'member' | 'viewer') => void,
   onAccessLost: (id: number) => void, canRefresh: () => boolean) {
   const [state, setState] = useState<BoardState | null>(null);
   const [loading, setLoading] = useState(true);
@@ -39,7 +40,7 @@ export function useBoard(onSessionExpired: (() => void) | undefined, boardId: nu
   }, [onPendingChange]);
   const adopt = useCallback((next: BoardState) => {
     if (!mounted.current || next.revision < (canonical.current?.revision ?? -1)) return;
-    canonical.current = next; onRevisionChange(boardId, next.revision); publish();
+    canonical.current = next; onRevisionChange(boardId, next.revision, next.role); publish();
   }, [boardId, onRevisionChange, publish]);
   const authFailure = useCallback((failure: unknown) => {
     if (failure instanceof BoardApiError && failure.status === 401) onSessionExpired?.();
@@ -104,7 +105,8 @@ export function useBoard(onSessionExpired: (() => void) | undefined, boardId: nu
         } catch (reloadFailure) { if (mounted.current) { authFailure(reloadFailure); setError("This board changed elsewhere. Couldn't load the latest version. Reload the board before editing."); } }
         return 'conflict';
       }
-      setError(failure instanceof BoardApiError && failure.status === 429 ? rateLimitMessage(failure)
+      setError(failure instanceof BoardApiError && failure.status === 403 ? failure.reason ?? 'Your current role does not permit this change. Reload the board to review your access.'
+        : failure instanceof BoardApiError && failure.status === 429 ? rateLimitMessage(failure)
         : failure instanceof BoardApiError && [413, 422].includes(failure.status) ? "The board couldn't be accepted. Check your changes and shorten large card text before saving again."
         : "Couldn't save your changes. Please try again.");
       return 'failed';
@@ -117,6 +119,7 @@ export function useBoard(onSessionExpired: (() => void) | undefined, boardId: nu
     return operations.length ? write(() => saveBoard({ ...current, board: { columns } }, boardId, { columns: before }), operations) : Promise.resolve('saved' as const);
   }
   const operate = (operations: Operation[]) => write(() => applyOperations(boardId, operations), operations);
+  const restoreHistory = (seq: number, cardId: string) => write(() => restoreHistoryValues(boardId, seq, cardId), [], true);
   const undo = (groupId: string) => write(() => changeHistory(boardId, 'undo', groupId), [], true);
   const redo = (groupId: string) => write(() => changeHistory(boardId, 'redo', groupId), [], true);
   function finishChat() {
@@ -139,6 +142,7 @@ export function useBoard(onSessionExpired: (() => void) | undefined, boardId: nu
       const status = failure instanceof BoardApiError ? failure.status : 0;
       if (status === 401) return { error: 'Your session expired. Please sign in again.' };
       if (status === 404) return { error: 'Your access to this board has ended.' };
+      if (status === 403) return { error: failure instanceof BoardApiError ? failure.reason ?? 'Your current permissions do not allow these changes.' : 'Change not permitted.', discardProposal: confirmation };
       if (status === 409) {
         setBlocked(true);
         try { const latest = await loadBoard(boardId); if (!mounted.current) return { error: 'Your session has ended.' }; adopt(latest); setBlocked(false); return { error: confirmation ? 'This board changed since the preview. Review the latest board and request a new proposal.' : 'This board changed elsewhere. The latest version is loaded. Review it before sending again.', discardProposal: confirmation }; }
@@ -156,12 +160,12 @@ export function useBoard(onSessionExpired: (() => void) | undefined, boardId: nu
         : status === 503 ? 'AI is unavailable or busy. Please try again later.'
         : status === 504 ? 'The AI took too long to respond. You can try again.'
         : status === 413 ? 'This board or message is too large for the assistant. You can still edit the board manually.'
-        : status === 422 ? "The message couldn't be accepted. Edit it and try again."
+        : status === 422 ? failure instanceof BoardApiError && failure.reason ? failure.reason : "The message couldn't be accepted. Edit it and try again."
         : "Couldn't confirm the result. Reload the board and review it before sending again.", discardProposal: confirmation };
     }
   }
   const chat = (message: string, history: ChatMessage[]) => requestAssistant(current => sendChat(current.revision, message, history, boardId));
   const confirm = (token: string) => requestAssistant(() => confirmChat(token, boardId), true);
-  return { state, loading, saving, chatting, blocked, error, save, reload, chat, confirm, finishChat, operate, undo, redo, lastChangeGroup, isPending, getCanonical: () => canonical.current,
+  return { state, loading, saving, chatting, blocked, error, save, reload, chat, confirm, finishChat, operate, undo, redo, lastChangeGroup, isPending, getCanonical: () => canonical.current, restoreHistory,
     undoState: undoState?.revision === revision ? undoState : null, reloadHistory: () => setHistoryAttempt(value => value + 1) };
 }

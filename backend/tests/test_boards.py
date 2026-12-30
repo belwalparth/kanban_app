@@ -42,7 +42,7 @@ def test_read_seed_board(authenticated):
     assert len(state["board"]["columns"]) == 5
     assert sum(len(column["cards"]) for column in state["board"]["columns"]) == 6
     assert response.headers["cache-control"] == "no-store"
-    assert set(state) == {"revision", "board", "people", "change_group_id"}
+    assert set(state) == {"revision", "board", "people", "change_group_id", "role", "allowed_actions", "pending_owner_id"}
 
 
 def test_all_card_operations_and_rename_round_trip(authenticated):
@@ -65,7 +65,7 @@ def test_all_card_operations_and_rename_round_trip(authenticated):
     state = updated.json()
     assert state["revision"] == 2
     assert state["board"]["columns"][3]["title"] == "Final review"
-    assert state["board"]["columns"][4]["cards"][-1] == {"id": "new-card", "title": "Finished task", "details": "First line\nSecond line", "version": 2, "assignee_ids": []}
+    assert {key: state["board"]["columns"][4]["cards"][-1][key] for key in ("id", "title", "details", "version", "assignee_ids")} == {"id": "new-card", "title": "Finished task", "details": "First line\nSecond line", "version": 2, "assignee_ids": []}
     state["board"]["columns"][4]["cards"].pop()
     deleted = apply_snapshot(authenticated, initial_url(authenticated), state)
     assert deleted.status_code == 200
@@ -174,7 +174,9 @@ def test_users_can_only_read_and_update_their_own_boards(authenticated):
     cookie = TimestampSigner("test-session-secret").sign(b64encode(json.dumps(create_session(path, other_id)).encode())).decode()
     with TestClient(authenticated.app, headers={"Origin": "http://testserver"}) as other:
         other.cookies.set(SESSION_COOKIE, cookie)
-        assert other.get(initial_url(other)).json()["board"] == second_board
+        from app.normalization import contents
+        assert contents(Board.model_validate(other.get(initial_url(other)).json()["board"])) == contents(Board.model_validate(second_board))
+        assert all(card["created_by"] == other_id for column in other.get(initial_url(other)).json()["board"]["columns"] for card in column["cards"])
         state = other.get(initial_url(other)).json()
         state["board"]["columns"][0]["title"] = "Only other changed"
         assert apply_snapshot(other, initial_url(other), state).status_code == 200

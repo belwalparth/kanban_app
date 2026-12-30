@@ -1,9 +1,13 @@
+export type Permission = { allowed: boolean; reason: string | null };
+export type CardActions = { update_card?: Permission; delete_card?: Permission; restore_card?: Permission; move_to?: Record<string, Permission>; assign?: Record<string, Permission>; unassign?: Record<string, Permission> };
 export type Card = {
   id: string;
   title: string;
   details: string;
   version?: number;
   assignee_ids?: number[];
+  created_by?: number | null;
+  allowed_actions?: CardActions;
 };
 
 export type Column = {

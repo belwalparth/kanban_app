@@ -40,7 +40,7 @@ it("creates a link only on explicit invite, keeps it out of URLs and confirms me
   await user.type(screen.getByLabelText("Google email to invite"), "guest@example.test");
   await user.click(screen.getByRole("button", { name: "Create invitation" }));
   expect(await screen.findByLabelText("Invitation link")).toHaveValue(`http://testserver/#invite=${token}`);
-  expect(createInvitation).toHaveBeenCalledWith(1, "guest@example.test");
+  expect(createInvitation).toHaveBeenCalledWith(1, "guest@example.test", "member");
   expect(window.location.href).not.toContain(token);
   await user.click(within(dialog).getByRole("button", { name: "Remove member" }));
   expect(removeMember).not.toHaveBeenCalled();
@@ -117,7 +117,7 @@ it.each([404, 422])("explains unavailable invitations without disclosing board c
 it("shows member permissions and refreshes saved changes on focus", async () => {
   vi.mocked(listBoards).mockResolvedValue([{ id: 1, name: "Project board", revision: 0, role: "member" }]);
   render(<KanbanBoard />); await screen.findByRole("heading", { name: "Project board" });
-  expect(screen.getByText("Shared with you")).toBeInTheDocument();
+  expect(screen.getByText("Member")).toBeInTheDocument();
   expect(screen.queryByRole("button", { name: "Share board" })).not.toBeInTheDocument();
   expect(screen.queryByRole("button", { name: "Rename board" })).not.toBeInTheDocument();
   const next = getStoredBoard(); next.revision++; next.board.columns[0].title = "Member update";

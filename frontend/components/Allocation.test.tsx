@@ -59,6 +59,7 @@ it('requires confirmation before deleting and keeps the board on failure', async
   await user.click(screen.getByRole('button', { name: 'Cancel action' }));
   await user.click(screen.getByRole('button', { name: 'Delete board' }));
   vi.mocked(deleteBoard).mockRejectedValueOnce(new BoardApiError(409));
+  await user.type(screen.getByLabelText('Type the board name to confirm'), 'Project board');
   await user.click(screen.getByRole('button', { name: 'Confirm delete board' }));
   expect(await screen.findByRole('alert')).toHaveTextContent('Reload settings and confirm again');
   expect(boardNames.has(1)).toBe(true);
@@ -66,6 +67,7 @@ it('requires confirmation before deleting and keeps the board on failure', async
   await user.click(screen.getByRole('button', { name: 'Reload settings' }));
   await user.click(await screen.findByRole('button', { name: 'Delete board' }));
   vi.mocked(deleteBoard).mockImplementation(async () => { boardNames.delete(1); });
+  await user.type(screen.getByLabelText('Type the board name to confirm'), 'Project board');
   await user.click(screen.getByRole('button', { name: 'Confirm delete board' }));
   expect(await screen.findByText('You have no boards. Create a board to get started.')).toBeVisible();
 });
@@ -90,11 +92,11 @@ it('transfers only after choosing a member and confirming, then refreshes the ro
   await user.click(screen.getByRole('button', { name: 'Transfer ownership' }));
   expect(transferOwnership).not.toHaveBeenCalled();
   vi.mocked(transferOwnership).mockImplementation(async () => {
-    vi.mocked(listBoards).mockResolvedValue([{ id: 1, name: 'Project board', revision: 1, role: 'member' }]);
-    return { id: 1, name: 'Project board', revision: 1, role: 'member' };
+    vi.mocked(listBoards).mockResolvedValue([{ id: 1, name: 'Project board', revision: 1, role: 'owner' }]);
+    return { pending_owner_id: 2, revision: 1 };
   });
   await user.click(screen.getByRole('button', { name: 'Confirm transfer' }));
   await waitFor(() => expect(transferOwnership).toHaveBeenCalledWith(1, 2, 0));
-  expect(await screen.findByText('Ownership transferred. You are now a member.')).toBeVisible();
-  expect(screen.queryByRole('button', { name: 'Share board' })).not.toBeInTheDocument();
+  expect(await screen.findByText('Ownership transfer requested. The nominated Member must accept.')).toBeVisible();
+  expect(screen.getByRole('button', { name: 'Share board' })).toBeVisible();
 });

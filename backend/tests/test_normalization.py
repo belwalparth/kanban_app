@@ -68,7 +68,7 @@ def test_backfill_dry_run_repeatability_contents_order_and_activation(store, ver
         after = dict(db.execute('SELECT id,board_json,revision FROM boards').fetchone())
         assert before == after
         assert db.execute('SELECT active FROM normalized_boards').fetchone()['active'] == 1
-        assert db.execute('SELECT minimum_app_schema FROM schema_compatibility').fetchone()['minimum_app_schema'] == 9
+        assert db.execute('SELECT minimum_app_schema FROM schema_compatibility').fetchone()['minimum_app_schema'] == 10
         from app.normalization import read_normalized
         assert contents(read_normalized(db, before['id']).board) == contents(decode_board(before['board_json']))
     with pytest.raises((sqlite3.IntegrityError, psycopg.IntegrityError)), connection(store) as db:
@@ -306,7 +306,7 @@ def test_assignment_operations_require_current_board_members_and_are_atomic(stor
         db.commit()
     apply_operations(id, batch(create('allocated')), owner, store)
     apply_operations(id, batch(dict(type='assign', id='allocated', user_id=owner.id, expected_version=0),
-                               dict(type='assign', id='allocated', user_id=member.id, expected_version=0)), member, store)
+                               dict(type='assign', id='allocated', user_id=member.id, expected_version=0)), owner, store)
     with pytest.raises(HTTPException) as error:
         apply_operations(id, batch(dict(type='assign', id='allocated', user_id=outsider.id, expected_version=2)), owner, store)
     assert error.value.status_code == 422

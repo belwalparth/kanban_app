@@ -22,7 +22,7 @@ async function accept(member: Page, link: string, name: string) {
   await expect(member.getByRole("region", { name: "Kanban columns" })).toHaveCount(0);
   await member.getByRole("button", { name: "Accept invitation" }).click();
   await expect(member.getByRole("heading", { name, exact: true })).toBeVisible();
-  await expect(member.getByText("Shared with you", { exact: true })).toBeVisible();
+  await expect(member.getByText("Member", { exact: true })).toBeVisible();
 }
 async function setup(owner: Page, context: BrowserContext, name: string, project: string) {
   await context.addCookies([sessions(project).owner.cookie]);
@@ -57,10 +57,13 @@ test("owner invites two people; saved cards/columns are shared, chat stays priva
     await member.getByRole("button", { name: "Add card to Backlog" }).click();
     await member.getByLabel("Title", { exact: true }).fill("A shared task");
     await member.getByRole("button", { name: "Create card", exact: true }).click();
-    await member.getByRole("textbox", { name: "Rename Review", exact: true }).fill("Team review");
-    await member.getByRole("textbox", { name: "Rename Review", exact: true }).press("Enter");
+    await expect(member.getByRole("textbox", { name: "Rename Review", exact: true })).toBeDisabled();
+    await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+    await expect(page.getByRole("article", { name: "A shared task" })).toBeVisible();
+    await page.getByRole("textbox", { name: "Rename Review", exact: true }).fill("Team review");
+    await page.getByRole("textbox", { name: "Rename Review", exact: true }).press("Enter");
     await expect(member.getByText('Your board is saved.', { exact: true })).toBeVisible();
-    await expect(member.getByRole("textbox", { name: "Rename Team review" })).toBeVisible();
+    await expect(page.getByRole("textbox", { name: "Rename Team review" })).toBeVisible();
     await page.evaluate(() => window.dispatchEvent(new Event("focus")));
     await expect(page.getByRole("article", { name: "A shared task" })).toBeVisible();
     await expect(other.getByText('Your board is saved.', { exact: true })).toBeVisible();
@@ -118,13 +121,14 @@ test("a member keeps conflicted drafts and loses board/chat access during a pend
     await accept(member, await invite(page, "first@example.test"), name);
     await page.getByRole("button", { name: "Done", exact: true }).click();
     expect((await page.request.post(`/api/boards/${boardId}/operations`, { data: { operations: [
-      { type: 'create_card', id: `conflict-${boardId}`, column_id: 'backlog', title: 'Original shared task', details: 'Keep' }
+      { type: 'create_card', id: `conflict-${boardId}`, column_id: 'backlog', title: 'Original shared task', details: 'Keep' },
+      { type: 'assign', id: `conflict-${boardId}`, user_id: sessions(testInfo.project.name).first.id, expected_version: 0 }
     ] } })).status()).toBe(200);
     await member.evaluate(() => window.dispatchEvent(new Event('focus')));
     await member.getByRole('button', { name: 'Edit Original shared task', exact: true }).click();
     await member.getByLabel('Title', { exact: true }).fill('Keep this draft');
     expect((await page.request.post(`/api/boards/${boardId}/operations`, { data: { operations: [
-      { type: 'update_card', id: `conflict-${boardId}`, title: "Owner's winning card", expected_version: 0 }
+      { type: 'update_card', id: `conflict-${boardId}`, title: "Owner's winning card", expected_version: 1 }
     ] } })).status()).toBe(200);
     await member.evaluate(() => window.dispatchEvent(new Event("focus")));
     await expect(member.getByLabel("Title", { exact: true })).toHaveValue("Keep this draft");
