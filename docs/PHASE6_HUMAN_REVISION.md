@@ -48,3 +48,11 @@ The revised runtime is healthy at http://localhost:8000. A stopped-service priva
 To roll back the UI, stop the local service, tag `kanban-before-human:31c75ea` as `kanban-app-app:latest`, then run `docker compose up --no-build --detach --wait`. Keep the current database; restoring the backup would be a separate recovery action and could discard later writes.
 
 Pre-existing `docs/Plan.md` edits are preserved and excluded from this revision's commit. Remote releases remain unauthorized; Phase 5 remains pending.
+
+## Homepage viewport follow-up
+
+The user requested that the complete sign-in homepage fit a page without scrolling. The header now sizes with viewport height. Short desktop screens use a compact note composition; phones show a single decorative finished note, and short screens omit decorative notes. Demo forms replace the mobile introduction, with compact two-column fields in landscape. Controls keep their readable type and 44px targets. Short demo layouts omit secondary prose, while callback and submission errors remain available. There is no body overflow lock or clipping of the form, so unusual zoom/keyboard sizes can still scroll when needed for access. The board layout is unchanged.
+
+Browser regressions check full-page height and the complete sign-in button at ten portrait/landscape sizes, including 320x568, 393x851, 1366x768 and 844x390. Demo-only and combined Google/demo configurations also include a callback error in the viewport checks. The user clarified that “sign in tab” meant a Chrome browser tab, so no extra homepage navigation link is added.
+
+Follow-up checks: **18 sign-in browser cases passed** across desktop/mobile projects; lint, TypeScript, production export and runtime image build passed. No backend or board interaction code changed, so the immediately preceding full backend/board verification above remains the baseline. The local replacement retains `kanban-before-homepage-fit:55f63d5` and a private `/data/homepage-fit-before-20261230.db` backup; exact row comparison after startup passed. The app is healthy, and a separate private Chrome window was opened to show sign-in without ending the user's board session.
