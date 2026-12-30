@@ -70,7 +70,7 @@ export function AuthGate() {
   </>;
 
   return <>
-    <header className="workspace-bar"><div className="wordmark"><span className="brand-mark" aria-hidden="true"><i /><i /><i /></span>Kanban</div><span className="workspace-badge"><span aria-hidden="true" />Your workspace</span></header>
+    <header className="workspace-bar welcome-bar"><div className="wordmark"><svg aria-hidden="true" width="26" height="26" viewBox="0 0 26 26" fill="none"><rect x="2" y="3" width="6" height="15" rx="1" fill="currentColor"/><rect x="10" y="3" width="6" height="20" rx="1" fill="currentColor"/><rect x="18" y="3" width="6" height="10" rx="1" fill="currentColor"/></svg>Kanban</div><span className="workspace-badge">A little space to get things moving.</span></header>
     {invitation && <div className="invitation-banner"><p>Sign in with the invited Google account to review your board invitation.</p><button className="quiet-button" onClick={() => { clearInvitation(); setInvitation(null); }}>Dismiss invitation</button></div>}
     {error ? <div className="session-retry"><p role="alert">{error}</p><button type="button" className="primary-button" onClick={() => { setChecking(true); setAttempt((current) => current + 1); }}>Try again</button></div>
       : <SignIn config={config} onSignedIn={(currentUser) => { sessionVersion.current += 1; setError(""); setUser(currentUser); }} />}

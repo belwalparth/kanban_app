@@ -1,5 +1,7 @@
 # Phase 6 design: dark workbench
 
+Latest user-approved revision: [welcoming sign-in, warm colours and no horizontal board scrolling](PHASE6_HUMAN_REVISION.md). It supersedes the palette, sign-in and scrolling guidance below while preserving the board format and interaction contracts.
+
 ## Current direction (2026-12-30)
 
 The user rejected the first light implementation as too basic and selected **Dark workbench: charcoal, clear type and coloured accents**. This selection supersedes the light direction below. Apply the same frontend-design skill, now grounding the identity in a working project board: a dark navigator, open lanes, slate cards with a distinct action tray, and colour that marks selected boards, workflow and actions. Retain all Phase 6 interaction contracts.

@@ -129,7 +129,7 @@ test("columns fit without horizontal scrolling and assistant closes with Escape"
   const launcher = page.getByRole("button", { name: "Board assistant", exact: true });
   await expect(launcher).toBeFocused();
   const columns = page.getByRole("region", { name: "Kanban columns" });
-  expect(await columns.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(testInfo.project.name === 'desktop');
+  expect(await columns.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true);
   if (testInfo.project.name === "desktop") {
     const boxes = await page.locator(".column").evaluateAll((elements) => elements.map((element) => ({
       top: element.getBoundingClientRect().top, left: element.getBoundingClientRect().left, right: element.getBoundingClientRect().right,

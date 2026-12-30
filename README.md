@@ -2,7 +2,7 @@
 
 Next.js static UI served by FastAPI, with SQLite locally and PostgreSQL (Neon) in the cloud. Supports Google sign-in, multiple boards, invited members, card assignments/filters, card editing/movement, column renaming, and an optional OpenRouter assistant.
 
-Source is undergoing a seven-phase upgrade. Phase 6 runs ahead of Phase 5: a dark workbench with board navigation, readable slate cards, search, precise movement, independent saves, a docked assistant and refresh that preserves drafts. History/undo, security, assignments and normalized storage remain on schema 9. Phase 5 assistant safety is pending. The last recorded production release uses schema 4; this upgrade has not been deployed remotely. See [visual revision](docs/PHASE6_VISUAL_REVISION.md), [phase report](docs/HARDENING_PHASE6.md) and [plan](docs/Plan.md).
+Source is undergoing a seven-phase upgrade. Phase 6 runs ahead of Phase 5: a warm charcoal workbench with board navigation, readable cards, search, precise movement, independent saves, an assistant panel and refresh that preserves drafts. History/undo, security, assignments and normalized storage remain on schema 9. Phase 5 assistant safety is pending. The last recorded production release uses schema 4; this upgrade has not been deployed remotely. See [latest visual revision](docs/PHASE6_HUMAN_REVISION.md), [phase report](docs/HARDENING_PHASE6.md) and [plan](docs/Plan.md).
 
 ## Run locally
 
@@ -36,7 +36,7 @@ New boards start empty. Manual saves use `/api/boards/{id}/operations`; unrelate
 
 Assign current members in the card editor and filter cards by person, yourself or unassigned. Board settings lets members leave and owners transfer ownership or delete after confirmation. Removal/leave clears assignments and records audit events. Ownership transfer keeps the former owner as a member and revokes pending invitation links.
 
-Search titles/details and move cards with the drag handle or Move to. Keyboard: Space picks up/drops, arrows move, Escape cancels. Mobile lanes scroll inside the board and have a column selector. Changes save independently; failed drafts remain. Closing an unsaved draft asks before discarding. The assistant leaves the board visible. Visible tabs check for changes about every five seconds and keep drafts intact. Fonts are self-hosted with their license.
+Search titles/details and move cards with the drag handle or Move to. Keyboard: Space picks up/drops, arrows move, Escape cancels. Desktop lanes fit the available width; mobile lanes stack vertically with a column selector. Changes save independently; failed drafts remain. Closing an unsaved draft asks before discarding. The assistant leaves the board visible. Visible tabs check for changes about every five seconds and keep drafts intact. Source Sans 3 is self-hosted with its license; the sign-in introduction uses a system serif.
 
 Open Board history or a card's History to see changes and restore deleted cards. Undo/Redo apply to your card/column actions; one bulk or assistant request is one step. Ctrl/Cmd+Z and Shift+Ctrl/Cmd+Z leave native text editing alone. Conflicting changes are refused. Access/ownership changes remain audited and cannot grant permissions through undo. History starts when recording is introduced; earlier edits are not reconstructed.
 

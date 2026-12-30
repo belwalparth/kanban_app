@@ -183,7 +183,7 @@ export function KanbanBoard({ username, userId, onSignOut, onSignOutEverywhere, 
 
   return <div className="workspace workbench">
     <aside className="workbench-navigation" aria-label="Workspace navigation">
-      <div className="workbench-brand"><svg viewBox="0 0 30 30" width="30" height="30" aria-hidden="true"><rect x="1" y="1" width="28" height="28" rx="7" fill="#753991" /><path d="M8 9v12M15 9v8M22 9v10" stroke="#f5eaff" strokeWidth="3" strokeLinecap="round" /></svg><span>Kanban</span></div>
+      <div className="workbench-brand"><svg viewBox="0 0 30 30" width="30" height="30" aria-hidden="true"><rect x="2" y="3" width="6" height="17" rx="1" fill="var(--gold)" /><rect x="12" y="3" width="6" height="24" rx="1" fill="var(--gold)" /><rect x="22" y="3" width="6" height="11" rx="1" fill="var(--gold)" /></svg><span>Kanban</span></div>
       <details open={navigationOpen} onToggle={event => setNavigationOpen(event.currentTarget.open)} className="workbench-projects">
         <summary aria-label="Board navigation">Boards <span className="navigation-count">{boards.length}</span></summary>
         <nav aria-label="Your boards">{boards.map(board => <button key={board.id} type="button" aria-label={`Open board ${board.name}`} aria-current={selected?.id === board.id ? 'page' : undefined} disabled={pickerLocked} onClick={() => selectBoard(board.id)}>

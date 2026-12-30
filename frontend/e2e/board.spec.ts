@@ -89,9 +89,10 @@ test("pointer drag moves a card and dropping at the same position is a no-op", a
   await expect(page.getByRole("article")).toHaveCount(6);
 });
 
-test("layout contains horizontal scrolling and modal fits the viewport", async ({ page }, testInfo) => {
+test("layout fits without horizontal scrolling and modal fits the viewport", async ({ page }, testInfo) => {
   const width = page.viewportSize()!.width;
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+  expect(await page.getByRole('region', { name: 'Kanban columns' }).evaluate(element => element.scrollWidth <= element.clientWidth)).toBe(true);
   await page.screenshot({ path: testInfo.outputPath("board.png"), fullPage: true });
   await page.getByRole("button", { name: "Add card to Backlog" }).click();
   const dialog = page.getByRole("dialog");

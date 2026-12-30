@@ -28,7 +28,7 @@ Never migrate or deploy preview or production without explicit approval. Use onl
 
 ## Palette
 
-- Current direction: the user rejected the first light Phase 6 UI and selected **Dark workbench: charcoal, clear type and coloured accents**. Use the revised tokens/wireframes in `docs/PHASE6_DESIGN.md`.
+- Current direction: the user likes the board format, requested a more human sign-in homepage using Anthropic's frontend-design skill, and asked to remove horizontal board scrolling. Follow `docs/PHASE6_HUMAN_REVISION.md`: warm charcoal, olive actions, ochre sign-in introduction and pale readable text. Five desktop lanes fit available width; mobile lanes stack vertically with selector navigation. This supersedes the earlier blue/purple theme and horizontal-scrolling rules below.
 - Navy `#032147`: original brand reference. On charcoal use pale `#e8eef7` text/headings and `#bac7d9` supporting text for contrast.
 - Blue `#209dd7`: links and focus (adjust text presentation for AA contrast).
 - Purple `#753991`: brand; brighter `#8751ac` primary actions on dark surfaces.

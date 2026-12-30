@@ -36,8 +36,10 @@ test('keyboard dragging reorders within a column and Escape cancels', async ({ p
 test('mouse or touch handle dragging drops at an exact position', async ({ page, context, isMobile, boardStore }) => {
   const handle = page.getByRole('button', { name: 'Drag Draft onboarding' });
   const target = page.getByRole('article', { name: 'Research analytics' });
-  await handle.scrollIntoViewIfNeeded();
+  await page.locator('[data-column="backlog"] .card-list').evaluate(element => element.scrollIntoView({ block: 'center', behavior: 'instant' }));
   const a = (await handle.boundingBox())!, b = (await target.boundingBox())!;
+  expect(a.y).toBeGreaterThanOrEqual(0);
+  expect(b.y + b.height).toBeLessThanOrEqual(page.viewportSize()!.height);
   const start = { x: a.x + a.width / 2, y: a.y + a.height / 2 }, end = { x: b.x + b.width / 2, y: b.y + b.height - 3 };
   if (isMobile) {
     const cdp = await context.newCDPSession(page);
