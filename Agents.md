@@ -28,9 +28,10 @@ Never migrate or deploy preview or production without explicit approval. Use onl
 
 ## Palette
 
-- Navy `#032147`: text and headings.
+- Current direction: the user rejected the first light Phase 6 UI and selected **Dark workbench: charcoal, clear type and coloured accents**. Use the revised tokens/wireframes in `docs/PHASE6_DESIGN.md`.
+- Navy `#032147`: original brand reference. On charcoal use pale `#e8eef7` text/headings and `#bac7d9` supporting text for contrast.
 - Blue `#209dd7`: links and focus (adjust text presentation for AA contrast).
-- Purple `#753991`: primary actions.
+- Purple `#753991`: brand; brighter `#8751ac` primary actions on dark surfaces.
 - Yellow `#ecad0a`: highlights only.
 - Gray `#888888`: legacy supporting color; do not use for small text on white because it fails AA contrast.
 

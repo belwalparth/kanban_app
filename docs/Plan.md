@@ -455,3 +455,9 @@ Work on `hardening-phase-6`. Present [design plan and desktop/mobile wireframes]
 The user approved the wireframes and asked to use a design skill. Apply Anthropic's frontend-design skill within the approved daily-work board direction, discovered using find-skills. The full design-commit CI at `15acaea` passed before implementation; see [Phase 6 report](HARDENING_PHASE6.md) for baseline counts, confirmed regressions and results.
 
 Implement readable self-hosted typography, compact plain controls/cards, search, safe member names, precise mouse/touch/keyboard movement and Move to fallback, independent optimistic saves with rollback, a non-modal assistant, dirty-draft warnings and visible-tab sequence polling that preserves drafts. Schema remains 9; no normalization reset, migration or remote deployment is needed or authorized. Preserve the current local data during the runtime upgrade. Run all checks, commit/push and STOP for approval. Phase 5 remains pending.
+
+## Phase 6 visual revision (2026-12-30)
+
+The first light implementation at `25a3808` passed all checks but the user rejected its visual direction as too basic. The user selected "Dark workbench: charcoal, clear type and coloured accents". Apply the frontend-design skill with the revised tokens and desktop/mobile wireframes in [the design document](PHASE6_DESIGN.md). Keep Phase 6 active on its current branch; preserve its completed interactions while giving navigation, lanes and cards a deliberate visual identity.
+
+Use charcoal navigation, a slate canvas/card hierarchy, pale readable text, purple actions, blue links/focus and yellow highlights. The real board navigator must use existing access/draft/request guards. Keep schema 9 and all current local rows, with a private backup before the UI runtime replacement. Run all checks, record results in [the revision report](PHASE6_VISUAL_REVISION.md), commit/push and STOP for approval. Phase 5 and remote release remain pending.

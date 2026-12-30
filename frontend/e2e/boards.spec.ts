@@ -4,6 +4,30 @@ test.beforeEach(async ({ page }) => {
   await page.request.post("/api/auth/login", { data: { username: "user", password: "password" } });
 });
 
+test("workbench navigation selects real boards and respects unsaved drafts", async ({ page, boardStore }, testInfo) => {
+  boardStore.additional.set(2, { name: "Second board", state: { revision: 0, board: { columns: structuredClone(boardStore.state.board.columns).map(column => ({ ...column, cards: [] })) } } });
+  const hydrationErrors: string[] = [];
+  page.on('console', message => { if (message.type() === 'error' && /hydration|hydrated/i.test(message.text())) hydrationErrors.push(message.text()); });
+  await page.goto('/');
+  const second = page.getByRole('button', { name: 'Open board Second board', exact: true });
+  if (testInfo.project.name === 'mobile') {
+    await expect(second).toBeHidden();
+    await page.getByLabel('Board navigation', { exact: true }).click();
+  }
+  await second.click();
+  await expect(page.getByRole('heading', { name: 'Second board' })).toBeVisible();
+  await expect(second).toHaveAttribute('aria-current', 'page');
+  await expect(page.getByRole('article')).toHaveCount(0);
+  await page.getByRole('button', { name: 'Open board Project board', exact: true }).click();
+  await expect(page.getByRole('article')).toHaveCount(6);
+  await page.getByRole('button', { name: 'Edit Draft onboarding' }).click();
+  await page.getByLabel('Title', { exact: true }).fill('Keep this draft');
+  await expect(second).toBeDisabled();
+  await expect(page.getByRole('heading', { name: 'Project board', exact: true })).toBeVisible();
+  await expect(page.getByLabel('Title', { exact: true })).toHaveValue('Keep this draft');
+  expect(hydrationErrors).toEqual([]);
+});
+
 test("create, rename, switch, history and reload preserve independent boards", async ({ page }) => {
   await page.goto("/");
   await expect(page.getByRole("heading", { name: "Project board" })).toBeVisible();

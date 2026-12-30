@@ -1,4 +1,44 @@
-# Phase 6 design proposal
+# Phase 6 design: dark workbench
+
+## Current direction (2026-12-30)
+
+The user rejected the first light implementation as too basic and selected **Dark workbench: charcoal, clear type and coloured accents**. This selection supersedes the light direction below. Apply the same frontend-design skill, now grounding the identity in a working project board: a dark navigator, open lanes, slate cards with a distinct action tray, and colour that marks selected boards, workflow and actions. Retain all Phase 6 interaction contracts.
+
+Core tokens: navigation `#141c27`, canvas `#1c232e`, card `#293343`, heading `#e8eef7`, secondary text `#bac7d9`, primary `#8751ac`. Blue links/focus use `#80c9f0`; yellow `#ecad0a` highlights actual completion. Navy remains the original brand reference; pale foreground replaces navy body text on dark surfaces. Source Sans 3 remains self-hosted: 14px body/controls, 16px card titles, 24-28px board title and 12px metadata.
+
+Desktop is left aligned, with a 196px board navigator and a board toolbar above five open lanes. The main contrast is between the darker navigation, open canvas and raised-value slate cards, without shadows or gradients. Selected navigation has a purple edge; lane markers carry workflow colour and labels still identify every lane. The small completion bar derives from actual Done cards. No invented metrics or extra product features.
+
+```text
++----------------+---------------------------------------------------------+
+| Kanban         |                                Account / sign out       |
+| Boards         | [Board v] [New] [Rename] [Share] [Settings]               |
+| My board       | Release planning   [Search] [Assignee] [Undo/History]    |
+| > Release plan | Backlog    To do      In progress   Review     Done      |
+|                | [slate]    [slate]    [slate]       [slate]    [slate]   |
+|                | [actions]  [actions]  [actions]     [actions]  [actions] |
++----------------+---------------------------------------------------------+
+```
+
+Mobile collapses navigation into a Boards disclosure; the existing board selector remains available. Management actions scroll inside their own row. Cards use one full-width lane with the existing column selector. The assistant remains a lower non-modal panel.
+
+```text
++-----------------------------------+
+| Kanban                  [Boards v] |
+| Account                [Sign out] |
+| [Board v] [New] [Rename] ...       |
+| Release planning                 |
+| [Search cards__________________] |
+| [Assignee v] [Assistant]          |
+| [Undo] [Redo] [History] [+ Add]    |
+| [View column: Backlog v]         |
+| [Slate card / action tray]       |
+| [Slate card / action tray]       |
++-----------------------------------+
+```
+
+Screenshot critique checks hierarchy, actual contrast and mobile card visibility. Axe A/AA scans cover board, assistant and editor; browser tests retain mouse/touch/keyboard movement and draft protection. See [revision report](PHASE6_VISUAL_REVISION.md).
+
+## Historical light proposal (superseded)
 
 Status: approved by the user with "yes, also use a skill to make the UI non-AI engineered". Implementation is on `hardening-phase-6`, explicitly ahead of Phase 5. The design-only commit `15acaea` also passed [the complete pre-implementation CI baseline](https://github.com/belwalparth/kanban_app/actions/runs/52573945580): backend 452 passed/4 skipped, frontend 112 passed, 75 unique browser passes/7 remaining skips, lint/typecheck/audit/export passed. See [implementation report](HARDENING_PHASE6.md) for current verification and local release state.
 

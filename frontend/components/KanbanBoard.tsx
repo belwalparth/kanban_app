@@ -40,6 +40,7 @@ export function KanbanBoard({ username, userId, onSignOut, onSignOutEverywhere, 
   const [sharing, setSharing] = useState(false);
   const [settings, setSettings] = useState(false);
   const [accessNotice, setAccessNotice] = useState("");
+  const [navigationOpen, setNavigationOpen] = useState(false);
   const nameInput = useRef<HTMLInputElement>(null);
   const formTrigger = useRef<HTMLElement | null>(null);
   const recoveryVersion = useRef(0);
@@ -108,6 +109,14 @@ export function KanbanBoard({ username, userId, onSignOut, onSignOutEverywhere, 
     return () => { active = false; };
   }, [attempt, onSessionExpired]);
   useEffect(() => { if (mode) nameInput.current?.focus(); else formTrigger.current?.focus(); }, [mode]);
+  useEffect(() => {
+    const media = window.matchMedia?.('(min-width: 1000px)');
+    if (!media) return;
+    const resize = () => setNavigationOpen(media.matches);
+    resize();
+    media.addEventListener('change', resize);
+    return () => media.removeEventListener('change', resize);
+  }, []);
 
   const selected = requested === null ? boards[0] : boards.find(board => String(board.id) === requested);
   const pickerLocked = signingOut || Object.values(locks).some(Boolean);
@@ -172,7 +181,16 @@ export function KanbanBoard({ username, userId, onSignOut, onSignOutEverywhere, 
     } finally { if (mounted.current) changeLock("management", false); }
   }
 
-  return <div className="workspace">
+  return <div className="workspace workbench">
+    <aside className="workbench-navigation" aria-label="Workspace navigation">
+      <div className="workbench-brand"><svg viewBox="0 0 30 30" width="30" height="30" aria-hidden="true"><rect x="1" y="1" width="28" height="28" rx="7" fill="#753991" /><path d="M8 9v12M15 9v8M22 9v10" stroke="#f5eaff" strokeWidth="3" strokeLinecap="round" /></svg><span>Kanban</span></div>
+      <details open={navigationOpen} onToggle={event => setNavigationOpen(event.currentTarget.open)} className="workbench-projects">
+        <summary aria-label="Board navigation">Boards <span className="navigation-count">{boards.length}</span></summary>
+        <nav aria-label="Your boards">{boards.map(board => <button key={board.id} type="button" aria-label={`Open board ${board.name}`} aria-current={selected?.id === board.id ? 'page' : undefined} disabled={pickerLocked} onClick={() => selectBoard(board.id)}>
+          <svg viewBox="0 0 18 18" width="18" height="18" aria-hidden="true"><rect x="2" y="3" width="14" height="12" rx="2" fill="none" stroke="currentColor" /><path d="M7 3v12M12 3v12" stroke="currentColor" /></svg><span>{board.name}</span>{board.role === 'member' && <span className="navigation-shared">Shared</span>}
+        </button>)}</nav>
+      </details>
+    </aside>
     <header className="workspace-bar">
       <div className="wordmark"><span className="brand-mark" aria-hidden="true"><i /><i /><i /></span>Kanban<span className="wordmark-divider" /> <span className="workspace-name">My workspace</span></div>
       <div className="workspace-actions"><span className="workspace-badge"><span aria-hidden="true" />{username ?? "Demo workspace"}</span>

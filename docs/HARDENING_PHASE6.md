@@ -1,5 +1,7 @@
 # Phase 6: daily-work board redesign
 
+The first light implementation (`25a3808`) passed verification but was rejected visually by the user. The selected dark workbench revision is documented in [the current revision report](PHASE6_VISUAL_REVISION.md) and [updated design](PHASE6_DESIGN.md). Counts and light palette below describe the original implementation baseline.
+
 Branch: `hardening-phase-6`. Design commit: `15acaea`. The user explicitly moved Phase 6 before Phase 5, approved the desktop/mobile wireframes, and requested a design skill. Stop after implementation verification and commit/push for approval; Phase 5 is still pending.
 
 ## Baseline and confirmed gaps
