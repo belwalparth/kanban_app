@@ -1,5 +1,7 @@
 # Production recovery
 
+Current production: schema/floor **10**, deployment `dpl_EuFuvgRphxPn5MdaYHg4KxpJkKCL`, released with explicit approval on 2027-01-01. All four accounts, nine boards and 55 cards were preserved. See [the release record](SCHEMA10_RELEASE.md) for current private backups, verification, runtime permissions and recovery constraints. Old schema-4 artifacts are incompatible application-only rollback targets. Subsequent recovery actions still require explicit approval; the phase notes below are historical.
+
 Phase 6 source retains schema 9 and the same data/history contract; its UI/sequence endpoint needs no new migration. Keep the prior image and a private local backup during runtime replacement. Production is unchanged; the pending hosted reset/migration/deployment plan still needs separate explicit approval. See [Phase 6 report](HARDENING_PHASE6.md).
 
 Current Phase 4 source requires schema 9 and its history contract. Production is unchanged at the last recorded schema 4. Use a schema-9-compatible forward fix after activation, or a separately approved stop/restore with a matching image; JSON snapshots alone do not contain current normalized edits or history. See [Phase 4 operations](HARDENING_PHASE4.md).

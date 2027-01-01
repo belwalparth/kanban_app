@@ -1,5 +1,7 @@
 # Vercel deployment
 
+Production and preview now run schema/floor 10 after the explicitly approved 2027-01-01 release. The deployed function timeout is verified at 240 seconds. See [the release record](SCHEMA10_RELEASE.md) for the accepted deployments, preserved data, private backups and remaining limitations. Future hosted changes require fresh approval; earlier phase status below is historical.
+
 Current source requires schema/floor 10 and a 240-second function cap. Phase 7 extends the assistant provider deadline to 180 seconds (150-second read limit, ten-second connect limit). Follow [the current release handover](RELEASE_HANDOVER.md) for approval, migration, acceptance gates and rollback; historical phase notes below retain their original schema levels. No remote migration or deployment is authorized by Phase 7 verification alone.
 
 Phase 6 changes the static UI and adds a private sequence read while retaining schema/floor 9. No new migration/service/grant is needed beyond the unreleased Phase 4 requirements below. Font files/license are included in the static export. Keep CSP finalization in the build. The phase branch disables automatic deployment; no hosted release is authorized. See [Phase 6 verification](HARDENING_PHASE6.md).

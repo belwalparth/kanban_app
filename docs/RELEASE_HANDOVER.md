@@ -1,6 +1,8 @@
 # Schema 10 release handover
 
-Prepared during Phase 7. This is a reviewable plan, not authorization to migrate or deploy. The last recorded hosted database is schema 4; verify its actual state before release. Local Docker is already schema 10 and must not be reset. The user confirmed the sharing issue is resolved.
+Release update: the user subsequently approved deployment and the data-preserving preview/production migrations. Both hosted databases now use schema/floor 10; the verified production release and recovery artifacts are recorded in [the release record](SCHEMA10_RELEASE.md). Local Docker remains unchanged. Future hosted changes require new explicit approval.
+
+The following is the historical Phase 7 handover, prepared when the last recorded hosted database was schema 4. Its unresolved model/tooling and interactive Google acceptance limitations remain documented rather than represented as passing checks.
 
 ## Release gates
 

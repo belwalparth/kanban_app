@@ -1,5 +1,7 @@
 # Database operations
 
+Production and preview were upgraded to schema/floor **10** on 2027-01-01 after explicit approval, preserving all accounts and content. The [release record](SCHEMA10_RELEASE.md) identifies verified backups, restricted runtime roles and the matching production artifact. No hosted reset was run. Future database changes and restores require separate approval. Earlier phase status below is historical.
+
 Current permission hardening requires schema/floor **10**. See [the permission upgrade report](PERMISSIONS.md). Pause old writers, back up privately, rehearse on a disposable copy, then migrate and start matching frontend/backend. Migration 10 adds Member/Viewer roles, deletion provenance and pending transfer acceptance; existing creators become the board owner and existing memberships become Members. Boards, card values, frozen JSON, accounts and existing events are preserved. More than five existing assignees on a card aborts migration for Owner review; none are silently removed. A local schema-9 upgrade takes `.pre-permissions.db`. Old broad-permission applications are rejected after floor 10; rollback requires restoring the pre-upgrade database and matching image, losing subsequent writes. No hosted migration/deployment is authorized by this implementation.
 
 The phase notes below describe their historical schema levels.
