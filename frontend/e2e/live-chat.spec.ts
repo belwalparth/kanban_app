@@ -6,7 +6,7 @@ import type { BoardState } from "../lib/board-api";
 test("live AI answers and creates, edits, and moves cards through the sidebar", async ({ page, baseURL }, testInfo) => {
   test.skip(process.env.KANBAN_LIVE_AI !== "1" || testInfo.project.name !== "desktop", "Explicit live-provider check on a disposable database only.");
   expect(baseURL).toBe("http://localhost:8001");
-  test.setTimeout(120_000);
+  test.setTimeout(420_000);
   await page.goto("/");
   await page.getByLabel("Username", { exact: true }).fill("user");
   await page.getByLabel("Password", { exact: true }).fill("password");
@@ -21,16 +21,16 @@ test("live AI answers and creates, edits, and moves cards through the sidebar", 
   const input = page.getByLabel("Message the assistant");
   await input.fill("How many cards are on this board? Answer with the count. Do not change the board.");
   await page.getByRole("button", { name: "Send message" }).click();
-  await expect(page.getByText("Answer received. Board unchanged.")).toBeVisible({ timeout: 45_000 });
+  await expect(page.getByText("Answer received. Board unchanged.")).toBeVisible({ timeout: 190_000 });
   await expect(page.getByRole("log")).toContainText(/6|six/i);
   const initial = await (await page.request.get(`/api/boards/${boardId}`)).json() as BoardState;
   expect(initial.revision).toBe(1);
   await input.fill('Create a card with ID "live-chat-check", title "Live release checklist", and details "Synthetic browser check" in todo. Edit card-1 title to "Live onboarding updated", preserving its details. Move card-3 from todo to done, appending it. Preserve all other cards and columns exactly.');
   await page.getByRole("button", { name: "Send message" }).click();
-  await expect(page.getByRole('heading', { name: 'Review proposed changes' })).toBeVisible({ timeout: 45_000 });
+  await expect(page.getByRole('heading', { name: 'Review proposed changes' })).toBeVisible({ timeout: 190_000 });
   expect(await (await page.request.get(`/api/boards/${boardId}`)).json()).toEqual(initial);
   await page.getByRole('button', { name: 'Apply changes' }).click();
-  await expect(page.getByText("Board updated and saved.")).toBeVisible({ timeout: 45_000 });
+  await expect(page.getByText("Board updated and saved.")).toBeVisible();
   const expected = structuredClone(initial);
   expected.revision = initial.revision + 1;
   expected.board.columns[0].cards.find((card) => card.id === "card-1")!.title = "Live onboarding updated";
@@ -39,7 +39,7 @@ test("live AI answers and creates, edits, and moves cards through the sidebar", 
   expected.board.columns[1].cards = expected.board.columns[1].cards.filter((card) => card.id !== "card-3");
   moved.version = 1;
   expected.board.columns[4].cards.push(moved);
-  expected.board.columns[1].cards.push({ id: "live-chat-check", title: "Live release checklist", details: "Synthetic browser check", version: 0, assignee_ids: [] });
+  expected.board.columns[1].cards.push({ ...initial.board.columns[0].cards[0], id: "live-chat-check", title: "Live release checklist", details: "Synthetic browser check", version: 0, assignee_ids: [] });
   const saved = await (await page.request.get(`/api/boards/${boardId}`)).json() as BoardState;
   expect(saved.board).toEqual(expected.board);
   expect(saved.revision).toBe(expected.revision);

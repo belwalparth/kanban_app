@@ -23,6 +23,7 @@ FROM base AS test
 RUN uv sync --locked
 COPY backend/app ./app
 COPY backend/tests ./tests
+COPY backend/vercel.json ./vercel.json
 COPY --from=frontend-build /frontend/out ./app/static
 CMD ["uv", "run", "--locked", "pytest", "-q"]
 

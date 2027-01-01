@@ -1,6 +1,6 @@
 # Frontend instructions
 
-Read root `Agents.md`, `README.md` and `docs/Plan.md`. Phase 6 is complete. The user explicitly started Phase 5; follow `docs/HARDENING_PHASE5.md` while preserving the approved practical board design. Stop after full verification, commit/push and wait for approval before Phase 7. Remote reset/migration/deployment remains separately authorized only.
+Read root `Agents.md`, `README.md` and `docs/Plan.md`. Phase 7 verification, a longer assistant request window and a subsequent code cleanup are authorized. Follow `docs/HARDENING_PHASE7.md`, preserve the approved practical board design and permission contracts, verify the cleaned code and commit/push with deployment disabled. Remote reset/migration/deployment remains separately authorized only; see `docs/RELEASE_HANDOVER.md` for acceptance gates.
 
 The later permission specification supersedes broad Member permissions below. Schema 10 returns current actor roles and per-card allowed actions/reasons. Respect these in the editor, movement, assignments, history and management controls, preserving drafts when access changes. Viewers can read history; only current Members/Owner can be assigned, at most five. Members self-assign only unassigned cards. Ownership requires the nominated Member's acceptance; board deletion requires typing its name. The server remains authoritative. See `docs/PERMISSIONS.md`; preserve the approved layout.
 

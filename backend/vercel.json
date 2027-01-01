@@ -3,7 +3,7 @@
   "framework": "fastapi",
   "functions": {
     "app/main.py": {
-      "maxDuration": 60,
+      "maxDuration": 240,
       "excludeFiles": "{tests/**,.pytest_cache/**,**/__pycache__/**,.env,.env.*,**/*.db,**/*.db-*,**/*.sqlite*,build_frontend.py}"
     }
   },

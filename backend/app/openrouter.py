@@ -6,8 +6,8 @@ import httpx2 as httpx
 
 DEFAULT_MODEL = "nvidia/nemotron-3.5-super-vl:free"
 API_URL = "https://openrouter.ai/api/v1/chat/completions"
-TIMEOUT_SECONDS = 30.0
-TOTAL_TIMEOUT_SECONDS = 40.0
+TIMEOUT_SECONDS = 150.0
+TOTAL_TIMEOUT_SECONDS = 180.0
 MAX_RESPONSE_BYTES = 1_000_000
 
 
@@ -38,7 +38,7 @@ class OpenRouterClient:
             payload["response_format"] = response_format
         try:
             async with asyncio.timeout(TOTAL_TIMEOUT_SECONDS):
-                async with httpx.AsyncClient(timeout=TIMEOUT_SECONDS, transport=self.transport) as client:
+                async with httpx.AsyncClient(timeout=httpx.Timeout(TIMEOUT_SECONDS, connect=10.0), transport=self.transport) as client:
                     async with client.stream('POST', API_URL, headers={"Authorization": f"Bearer {self.api_key}"}, json=payload) as response:
                         body = bytearray()
                         if response.status_code == 200:

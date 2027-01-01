@@ -42,6 +42,29 @@ def test_structured_format_is_forwarded():
     assert complete(provider, response_format=ANSWER_FORMAT) == '{"answer":4}'
 
 
+def test_large_task_window_accepts_delayed_response_with_bounded_connection(monkeypatch):
+    original_timeout = asyncio.timeout
+    budgets = []
+    def scaled_deadline(seconds):
+        budgets.append(seconds)
+        return original_timeout(0.5)
+    monkeypatch.setattr(asyncio, 'timeout', scaled_deadline)
+    async def slow(request):
+        assert request.extensions['timeout']['read'] >= 150
+        assert request.extensions['timeout']['connect'] <= 10
+        await asyncio.sleep(0.06)
+        return httpx.Response(200, json={'choices': [{'message': {'content': 'Completed'}}]})
+    assert complete(slow) == 'Completed'
+    assert budgets == [180.0]
+
+
+def test_host_function_outlasts_the_assistant_deadline():
+    from pathlib import Path
+    from app.openrouter import TOTAL_TIMEOUT_SECONDS
+    config = json.loads((Path(__file__).parents[1] / 'vercel.json').read_text())
+    assert config['functions']['app/main.py']['maxDuration'] >= TOTAL_TIMEOUT_SECONDS + 60
+
+
 def test_oversized_provider_stream_stops_early_and_is_closed():
     chunks, closed = [], []
     class HugeBody(httpx.AsyncByteStream):

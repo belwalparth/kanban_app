@@ -14,7 +14,7 @@ Read `frontend/AGENTS.md`, `README.md`, and `docs/Plan.md` before changes. Plann
 
 ## Approved upgrade process
 
-The user's permission specification supersedes earlier broad Member rights in Phases 2–5. Work on `hardening-phase-permissions`, follow `docs/PERMISSIONS.md`, preserve the approved layout and all current data, run every check and commit/push with automatic deployment disabled. Stop before Phase 7 or hosted release. The earlier account-preserving fresh start must not be repeated. Remote resets, migrations and deployments require separate explicit approval. Optional features require approval.
+The user approved Phase 7 on 2027-01-01, then requested a larger API window and a code cleanup after verification. Work on `hardening-phase-7`; follow `docs/HARDENING_PHASE7.md` and `docs/RELEASE_HANDOVER.md`. Preserve the approved layout, permission rules and current data. Run the checks again after cleanup and commit/push with automatic deployment disabled. Assistant timeouts are now 150 seconds read / 180 seconds total with a 240-second hosted function cap. Stop before hosted release. The earlier account-preserving fresh start must not be repeated. Remote resets, migrations and deployments require separate explicit approval. Optional features require approval.
 
 Never migrate or deploy preview or production without explicit approval. Use only disposable databases for destructive test fixtures. Exclude `hardening-phase-*` branches from automatic Vercel deployment before pushing. Preserve existing uncommitted work. Never print or commit secrets.
 

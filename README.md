@@ -40,7 +40,7 @@ Search titles/details and move cards with the drag handle or Move to. Keyboard: 
 
 Open Board history or a card's History to see changes. Members restore only their own cards that they deleted; the Owner can restore any deleted card or earlier card values. Undo/Redo affect only your actions and require current permission for the reverse change. Conflicting changes are refused. Ctrl/Cmd+Z leaves native text editing alone. History is immutable and is removed only with its board.
 
-The assistant proposes changes without saving. Review before/after values, then choose Apply changes, Revise request or Discard proposal. Manual edits remain available; any board change makes an older preview stale. Previews expire after ten minutes and clear on reload or sign out. An uncertain confirmation requires a board reload before trying a new request.
+The assistant proposes changes without saving. Review before/after values, then choose Apply changes, Revise request or Discard proposal. Larger requests have up to three minutes for the provider response; manual edits remain available. Any board change makes an older preview stale. Previews expire after ten minutes and clear on reload or sign out. An uncertain confirmation requires a board reload before trying a new request. See [Phase 7 verification](docs/HARDENING_PHASE7.md) and [release gates](docs/RELEASE_HANDOVER.md) before deployment.
 
 The requested account-preserving fresh start uses an explicit backed-up reset command; review [normalization and reset procedure](docs/HARDENING_PHASE2.md) before running it.
 
