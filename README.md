@@ -1,47 +1,194 @@
-# Kanban App
+# Kanban
 
-Next.js static UI served by FastAPI, with SQLite locally and PostgreSQL (Neon) in the cloud. Supports Google sign-in, multiple boards, invited members, card assignments/filters, card editing/movement, column renaming, and an optional OpenRouter assistant.
+A project management app for turning ideas into shared, visible work. Create boards, organize cards, collaborate with clear permissions, and follow the history of every change. An optional assistant helps prepare changes for review; everyday board work works independently of it.
 
-Source is undergoing a seven-phase upgrade. The warm charcoal workbench preserves drafts and supports reviewed assistant proposals. Schema 10 adds Owner/Member/Viewer permissions, creator rights, five-person assignment limits and accepted ownership transfers, enforced by the server for manual writes, undo and the assistant. Phase 7 verification results and remaining release gates are recorded in docs/HARDENING_PHASE7.md. The last recorded production release uses schema 4; this upgrade has not been deployed remotely. See [permissions and upgrade](docs/PERMISSIONS.md), [assistant safety](docs/HARDENING_PHASE5.md) and [plan](docs/Plan.md).
+## Why this project exists
+
+Small teams need a shared view of what needs doing, who is involved, and what has changed. This project brings those essentials into a focused workspace with a simple workflow, explicit ownership, and recoverable changes.
+
+The design favors direct interaction: readable cards, a warm charcoal workspace, keyboard and touch controls, and drafts that survive failed saves. Automation supports the people doing the work, with a review step before assistant changes are saved.
+
+## What you can do
+
+- **Organize projects:** create multiple named boards with five columns: Backlog, To do, In progress, Review, and Done. Column titles are editable; their identities and order are fixed.
+- **Manage tasks:** create cards with titles and details, edit them, reorder them, move them between columns, and recover deleted cards.
+- **Work together:** invite Members or Viewers, assign up to five people per card, and transfer board ownership through an acceptance step.
+- **Find your work:** search card titles and details, or filter by assignee, yourself, or unassigned cards.
+- **Stay in sync:** visible tabs check for updates while preserving local drafts. Independent saves let you continue working on other cards.
+- **Understand changes:** inspect board or card history and undo or redo your own eligible changes.
+- **Use the board your way:** drag cards with a handle, use keyboard movement, or choose a destination through the move control. Desktop columns fit the available width; mobile columns stack with navigation between them.
+- **Ask for help:** use the optional OpenRouter assistant to answer board questions or propose changes with before-and-after values for review.
+
+## Collaboration rules
+
+Each board has one **Owner**. Invited collaborators are **Members** or read-only **Viewers**. A card's **creator** is the person who created it; an **assignee** is someone assigned to work on it. Creator and assignee rights apply only while that person is a current Member or Owner.
+
+| Action | Owner | Member | Viewer |
+| --- | --- | --- | --- |
+| View cards, history, and collaborator names | Yes | Yes | Yes |
+| Create cards | Any column | Backlog or To do | No |
+| Edit title and details | Any card | Own or assigned cards | No |
+| Move among Backlog, To do, In progress, and Review | Any card | Own or assigned cards | No |
+| Move into or out of Done | Any card | Own cards only | No |
+| Reorder within a column | Any card | Own or assigned cards | No |
+| Delete a card | Any card | Own card in Backlog or To do, with no other assignee | No |
+| Restore a deleted card | Any card | Own card that they deleted | No |
+| Rename the board or columns | Yes | No | No |
+| Manage invitations, roles, and people | Yes | No | No |
+| See collaborator emails and invitations | Yes | No | No |
+| Delete the board | Type its exact name to confirm | No | No |
+
+### Assignments and ownership
+
+- Only the Owner and current Members can be assigned. Viewers, outsiders, and pending invitees cannot.
+- A card has at most five assignees. Assigning someone twice changes nothing. New cards start unassigned unless assignees are chosen, subject to the same assignment rules.
+- The Owner can assign or unassign anyone eligible. Members can assign themselves only to an unassigned card, and can unassign themselves. They can assign or unassign other eligible people only on cards they created.
+- Cards in Done retain their assignees; only the Owner can change those assignments.
+- Removing someone, changing them to Viewer, or having them leave clears their assignments and records the changes. Their cards and history remain. Rejoining as a Member restores creator rights, but does not restore old assignments.
+- Ownership transfers require acceptance by the nominated Member. The transfer is atomic; the former Owner becomes a Member. An Owner must transfer ownership before leaving. Members and Viewers can leave directly.
+- Any signed-in user can create a board. Outsiders, including removed collaborators, cannot access it.
+
+### History, undo, and assistant safeguards
+
+History is append-only. Nobody can edit or separately delete it. Individual cards cannot be permanently erased; deleting a board removes its cards and history together.
+
+Undo and redo affect only your own changes, require current permission for the reverse action, and cannot overwrite a later conflicting change. The Owner can also restore earlier card values from history.
+
+The assistant acts with the requesting user's permissions. It proposes changes before saving; deletes and bulk changes require confirmation. Every operation in a batch is checked, and a forbidden operation rejects the entire batch. Permissions are checked again when confirming. Changed boards invalidate older previews, and previews expire after ten minutes.
+
+The server enforces permissions using the signed-in session and current database state. Permission checks, writes, and history records happen in one transaction. Disabled controls explain the rules; the API enforces them even when called directly. See [permission details](docs/PERMISSIONS.md) and [assistant safety](docs/HARDENING_PHASE5.md).
+
+## How it is built
+
+| Layer | Technology |
+| --- | --- |
+| Interface | Next.js static export, React, TypeScript, plain CSS |
+| API and static hosting | Python FastAPI |
+| Local storage | SQLite in a persistent Docker volume |
+| Hosted storage | PostgreSQL through a Neon pooled runtime connection |
+| Authentication | Google OAuth and revocable server sessions |
+| Optional assistant | OpenRouter, configured on the server |
+| Verification | Vitest, Testing Library, Playwright, pytest, SQLite and PostgreSQL |
+
+FastAPI serves both the exported interface and `/api/*` from the same origin. The runtime does not require a Node server. Secrets stay on the server, outside browser assets and logs.
+
+```text
+frontend/   Interface, client API helpers, component and browser tests
+backend/    API, permissions, storage, migrations, assistant, Python tests
+scripts/    Local start and stop commands
+docs/       Design decisions, verification, database and release procedures
+Dockerfile  Frontend build, test stages, and application runtime
+```
 
 ## Run locally
 
-Requires Docker Desktop. Local Compose enables demo credentials `user` / `password`; Google sign-in can be configured instead. Data stays in the Docker volume. Keep server credentials in ignored `.env` files.
+Install Docker Desktop with Docker Compose, then run from the repository root:
+
+```sh
+docker compose up --build --detach --wait
+```
+
+Open [localhost:8000](http://localhost:8000). The default local demo login is `user` / `password` when demo mode is enabled. Cloud environments use Google sign-in and disable demo login.
+
+The convenience scripts run the same local workflow:
 
 ```powershell
+# Windows PowerShell
 powershell -NoProfile -ExecutionPolicy Bypass -File scripts/start.ps1
 powershell -NoProfile -ExecutionPolicy Bypass -File scripts/stop.ps1
 ```
 
 ```sh
+# macOS / Linux
 sh scripts/start.sh
 sh scripts/stop.sh
 ```
 
-Open `http://localhost:8000`. Cloud deployments disable demo login. The assistant uses `OPENROUTER_API_KEY` and `OPENROUTER_MODEL` (default `nvidia/nemotron-3.5-super-vl:free`); manual board use works without a key.
+To stop directly, run `docker compose down`. Stopping preserves the database volume. Avoid `down --volumes` when you want to keep your data.
 
-## Verify
+### Configuration
 
-Requires Node 24+, Python 3.14 and uv. From `frontend/`: `npm ci`, `npm run test:run`, `npm run lint`, `npm run typecheck`, `npm run build`. The build externalizes hydration scripts for the strict CSP.
+Put local settings in an ignored `.env` file at the repository root. Docker Compose passes the supported local settings to the backend. Keep credentials private.
 
-From `backend/`: `uv sync --frozen`, then `uv run --frozen pytest -q`. Set `TEST_DATABASE_URL` only to a disposable PostgreSQL database: tests destroy its public schema. SQLite tests always run.
+| Setting | Purpose |
+| --- | --- |
+| `ALLOW_DEMO_LOGIN` | Enables local demo credentials; Compose defaults to `true`. Set to `false` when using Google only. |
+| `APP_BASE_URL` | App origin; defaults locally to `http://localhost:8000`. |
+| `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | Google OAuth credentials. |
+| `SESSION_SECRET` | Session signing secret; Google/cloud configurations require at least 32 characters. |
+| `OPENROUTER_API_KEY` | Enables the optional assistant. Manual board use needs no key. |
+| `OPENROUTER_MODEL` | Server-side model selection; default: `nvidia/nemotron-3.5-super-vl:free`. |
 
-After building, run `uv run --project backend --frozen python backend/tests/e2e_server.py` from the root, then `npm run test:e2e -- --workers=2` from `frontend/`. The browser server clears external credentials and uses disposable SQLite storage. Install Playwright Chromium first with `npx playwright install chromium`; Windows can use `PLAYWRIGHT_CHANNEL=chrome`. Live AI and extra sharing/persistence browser checks are opt-in.
+Hosted environments also use `APP_ENV` and `DATABASE_URL`. Use a pooled Neon connection for runtime traffic; reserve a direct `DATABASE_MIGRATION_URL` for approved migration commands. Local Compose sets `APP_ENV=local` and uses SQLite.
 
-GitHub Actions runs these checks with disposable PostgreSQL 18. `hardening-phase-*` branches disable automatic Vercel deployment; every remote migration/deployment needs explicit approval.
+Google's callback is `/api/auth/google/callback`. Follow the [Google sign-in guide](docs/GOOGLE_SIGN_IN.md) for client setup and redirect URLs.
 
-## Operations
+Invitations are links that the Owner copies and shares; the app does not send invitation emails. A `localhost` link works only on the same computer. Collaborators on other computers need a shared deployment URL.
 
-New boards start empty. Manual saves use `/api/boards/{id}/operations`; unrelated edits can both succeed and stale edits return current values with 409. Board JSON is retained as a frozen migration snapshot. Sessions expire after eight hours. Sign out revokes the current session; Sign out everywhere revokes all sessions for that user. Schema 5 rejects old cookie-only sessions, requiring a fresh sign-in. APIs return no-store responses, enforce Origin on writes, and return 429 with Retry-After when limited. `/api/health` checks storage and returns 503 when unavailable.
+Assistant requests allow up to 180 seconds overall, with a 150-second provider read timeout. Manual editing remains available while waiting. Provider availability and response quality depend on the configured model.
 
-Assign up to five current Members/Owner and filter cards by person, yourself or unassigned. Members work on their own or assigned cards; only creators can move their cards into/out of Done. Viewers read cards and history. The Owner manages roles and columns. Removal, leaving or demotion to Viewer clears assignments and records each change. Ownership transfers require the nominated Member to accept; the former Owner becomes a Member. Board deletion requires typing its exact name.
+## Build and verify
 
-Search titles/details and move cards with the drag handle or Move to. Keyboard: Space picks up/drops, arrows move, Escape cancels. Desktop lanes fit the available width; mobile lanes stack vertically with a column selector. Changes save independently; failed drafts remain. Closing an unsaved draft asks before discarding. The assistant leaves the board visible. Visible tabs check for changes about every five seconds and keep drafts intact. Source Sans 3 is self-hosted with its license; the sign-in introduction uses a system serif.
+For development outside Docker, use Node.js 24, Python 3.14, and uv. Run these commands from the repository root; PowerShell users can use `npm.cmd` if script execution policy blocks `npm`.
 
-Open Board history or a card's History to see changes. Members restore only their own cards that they deleted; the Owner can restore any deleted card or earlier card values. Undo/Redo affect only your actions and require current permission for the reverse change. Conflicting changes are refused. Ctrl/Cmd+Z leaves native text editing alone. History is immutable and is removed only with its board.
+```sh
+# Frontend dependencies, checks, and static export to frontend/out
+npm --prefix frontend ci
+npm --prefix frontend run test:run
+npm --prefix frontend run lint
+npm --prefix frontend run typecheck
+npm --prefix frontend run build
 
-The assistant proposes changes without saving. Review before/after values, then choose Apply changes, Revise request or Discard proposal. Larger requests have up to three minutes for the provider response; manual edits remain available. Any board change makes an older preview stale. Previews expire after ten minutes and clear on reload or sign out. An uncertain confirmation requires a board reload before trying a new request. See [Phase 7 verification](docs/HARDENING_PHASE7.md) and [release gates](docs/RELEASE_HANDOVER.md) before deployment.
+# Backend dependencies and tests
+uv sync --project backend --frozen
+uv run --project backend --frozen pytest backend/tests -q
+```
 
-The requested account-preserving fresh start uses an explicit backed-up reset command; review [normalization and reset procedure](docs/HARDENING_PHASE2.md) before running it.
+The frontend build includes the export finalization needed by the Content Security Policy. Use the package build command rather than invoking `next build` alone.
 
-See [database and release operations](docs/DATABASE_OPERATIONS.md), [Vercel deployment](docs/VERCEL_DEPLOYMENT.md), [Google sign-in](docs/GOOGLE_SIGN_IN.md), and [production recovery](docs/PRODUCTION_OPERATIONS.md). Historical hosted acceptance is recorded in [Part 21](docs/PART21_VALIDATION.md).
+SQLite tests run by default. To include PostgreSQL coverage, set `TEST_DATABASE_URL` to a **disposable test database only**: its public schema is destroyed and recreated by the tests.
+
+### Browser tests
+
+Build the frontend first. Stop any application already using port 8000, then start the isolated browser fixture from the repository root:
+
+```sh
+uv run --project backend --frozen python backend/tests/e2e_server.py
+```
+
+In a second terminal:
+
+```sh
+cd frontend
+npx playwright install chromium
+npm run test:e2e -- --workers=2
+```
+
+The fixture clears external credentials and uses disposable SQLite storage. Real multi-user persistence and live-provider suites require explicit opt-in settings; see the [verification report](docs/HARDENING_PHASE7.md) for their commands and results.
+
+### Docker build targets
+
+```sh
+# Build the application image
+docker build --target runtime -t kanban:local .
+
+# Build and run backend tests against the exported frontend
+docker build --target test -t kanban:test .
+docker run --rm kanban:test
+
+# Verify the Vercel frontend build hook and backend suite
+docker build --target vercel-test -t kanban:vercel-test .
+docker run --rm kanban:vercel-test
+```
+
+## Deployment and maintenance
+
+The hosted target is Vercel with PostgreSQL. Source currently requires database schema 10 and configures a 240-second function limit. Application code and database schema must be released together with a verified backup and recovery plan.
+
+The last recorded production schema is 4; the current upgrade has not been deployed remotely. Hosted migrations and deployments require explicit approval. Automatic Vercel deployment is disabled for `hardening-phase-*` branches.
+
+- [Release handover](docs/RELEASE_HANDOVER.md): remaining acceptance gates, known limitations, rollout, and rollback.
+- [Verification report](docs/HARDENING_PHASE7.md): actual test results, timeout changes, and code cleanup.
+- [Database operations](docs/DATABASE_OPERATIONS.md): backups, migrations, and recovery procedures.
+- [Vercel deployment](docs/VERCEL_DEPLOYMENT.md): hosting configuration and release instructions.
+- [Production operations](docs/PRODUCTION_OPERATIONS.md): operational checks and recovery.
