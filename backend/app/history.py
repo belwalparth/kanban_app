@@ -3,9 +3,8 @@ import json
 import uuid
 from typing import Annotated, Literal
 from fastapi import APIRouter, HTTPException, Query
-from pydantic import StringConstraints
-from pydantic import Field
-from app.authorization import board_context, require_authorized, card_actions
+from pydantic import Field, StringConstraints
+from app.authorization import board_context, require_authorized, card_actions, assignable_user_ids
 from app.boards import BoardId, CurrentUser, DatabasePath, check_board_access, apply_in_transaction
 from app.database import begin_read, begin_write, connection
 from app.events import append_event, card_snapshot, column_snapshot
@@ -92,7 +91,7 @@ def inverse_operations(db, board_id, events):
     orders = {row['id']: [] for row in db.execute('SELECT id FROM board_columns WHERE board_id = ?', (board_id,))}
     for row in db.execute('SELECT id,column_id FROM cards WHERE board_id = ? AND deleted_at IS NULL ORDER BY position,id', (board_id,)):
         orders[row['column_id']].append(row['id'])
-    members = {row['user_id'] for row in db.execute("SELECT user_id FROM boards WHERE id = ? UNION SELECT user_id FROM board_memberships WHERE board_id = ? AND role = 'member'", (board_id, board_id))}
+    members = set(assignable_user_ids(db, board_id))
     columns = {row['id']: row['version'] for row in db.execute('SELECT id,version FROM board_columns WHERE board_id = ?', (board_id,))}
     operations = []
     def placement(id, snapshot):
@@ -253,7 +252,7 @@ def restore_values(board_id: BoardId, seq: Annotated[int, Field(gt=0, le=2**63 -
         if card['column_id'] != target['column_id']:
             operations.append({**common, 'type': 'move_card', 'column_id': target['column_id']})
         # Restore only assignable people; do not silently reinstate former collaborators.
-        eligible = {row['user_id'] for row in db.execute("SELECT user_id FROM boards WHERE id = ? UNION SELECT user_id FROM board_memberships WHERE board_id = ? AND role = 'member'", (board_id, board_id))}
+        eligible = set(assignable_user_ids(db, board_id))
         old, wanted = set(card['assignee_ids']), set(target['assignee_ids']) & eligible
         operations.extend({**common, 'type': 'unassign', 'user_id': uid} for uid in sorted(old - wanted))
         operations.extend({**common, 'type': 'assign', 'user_id': uid} for uid in sorted(wanted - old))

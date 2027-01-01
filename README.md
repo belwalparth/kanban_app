@@ -2,7 +2,7 @@
 
 Next.js static UI served by FastAPI, with SQLite locally and PostgreSQL (Neon) in the cloud. Supports Google sign-in, multiple boards, invited members, card assignments/filters, card editing/movement, column renaming, and an optional OpenRouter assistant.
 
-Source is undergoing a seven-phase upgrade. The warm charcoal workbench preserves drafts and supports reviewed assistant proposals. Schema 10 adds Owner/Member/Viewer permissions, creator rights, five-person assignment limits and accepted ownership transfers, enforced by the server for manual writes, undo and the assistant. Phase 7 release verification is pending. The last recorded production release uses schema 4; this upgrade has not been deployed remotely. See [permissions and upgrade](docs/PERMISSIONS.md), [assistant safety](docs/HARDENING_PHASE5.md) and [plan](docs/Plan.md).
+Source is undergoing a seven-phase upgrade. The warm charcoal workbench preserves drafts and supports reviewed assistant proposals. Schema 10 adds Owner/Member/Viewer permissions, creator rights, five-person assignment limits and accepted ownership transfers, enforced by the server for manual writes, undo and the assistant. Phase 7 verification results and remaining release gates are recorded in docs/HARDENING_PHASE7.md. The last recorded production release uses schema 4; this upgrade has not been deployed remotely. See [permissions and upgrade](docs/PERMISSIONS.md), [assistant safety](docs/HARDENING_PHASE5.md) and [plan](docs/Plan.md).
 
 ## Run locally
 

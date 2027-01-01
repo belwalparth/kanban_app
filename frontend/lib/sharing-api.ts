@@ -1,4 +1,4 @@
-import { BoardApiError, type BoardSummary } from "./board-api";
+import { readBoardApiError, type BoardSummary } from "./board-api";
 
 export type Invitation = { id: number; email: string; expires_at: number; status: "pending" | "accepted" | "expired" | "revoked"; role?: 'member' | 'viewer' };
 export type Member = { user_id: number; joined_at: number; email: string | null; display_name: string | null; role?: 'member' | 'viewer' };
@@ -9,7 +9,7 @@ async function request<T>(path: string, method = "GET", data?: object): Promise<
     method, credentials: "same-origin", cache: "no-store",
     ...(data ? { headers: { "Content-Type": "application/json" }, body: JSON.stringify(data) } : {}),
   });
-  if (!response.ok) throw new BoardApiError(response.status, response.headers.get("Retry-After"));
+  if (!response.ok) throw await readBoardApiError(response);
   return response.status === 204 ? undefined as T : response.json();
 }
 export const listInvitations = (id: number) => request<Invitation[]>(`boards/${id}/invitations`);

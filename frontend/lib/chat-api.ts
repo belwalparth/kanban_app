@@ -1,4 +1,4 @@
-import { BoardApiError, type BoardState } from "./board-api";
+import { readBoardApiError, type BoardState } from "./board-api";
 import type { Operation } from './operations';
 
 export type ChatMessage = { role: "user" | "assistant"; content: string };
@@ -14,7 +14,7 @@ export async function sendChat(revision: number, message: string, history: ChatM
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ revision, message, history: history.slice(-20) }),
   });
-  if (!response.ok) { const detail = (await response.json().catch(() => null))?.detail; throw new BoardApiError(response.status, response.headers.get("Retry-After"), undefined, typeof detail === "string" ? detail : undefined); }
+  if (!response.ok) throw await readBoardApiError(response);
   return response.json();
 }
 
@@ -23,6 +23,6 @@ export async function confirmChat(token: string, boardId: number): Promise<ChatR
     method: 'POST', credentials: 'same-origin',
     headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ token }),
   });
-  if (!response.ok) { const detail = (await response.json().catch(() => null))?.detail; throw new BoardApiError(response.status, response.headers.get("Retry-After"), undefined, typeof detail === "string" ? detail : undefined); }
+  if (!response.ok) throw await readBoardApiError(response);
   return response.json();
 }

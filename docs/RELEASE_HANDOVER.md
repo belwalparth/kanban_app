@@ -30,7 +30,7 @@ uv run --frozen python -m app.manage_db audit-limits
 uv run --frozen python -m app.manage_db migrate
 ```
 
-Do not put URLs or secrets in shell arguments/logs. Run the audit and migration first on the restored rehearsal database. Migration 10 backfills existing creators to the current board owner and memberships to Member. Cards with more than five assignees abort migration for Owner review. Existing events and frozen JSON stay unchanged. The compatibility floor becomes 10; older broad-permission writers must remain stopped.
+Keep database connection URLs and credentials in the private operator environment, outside shell arguments/logs. Run the audit and migration first on the restored rehearsal database. Migration 10 backfills existing creators to the current board owner and memberships to Member. Cards with more than five assignees abort migration for Owner review. Existing events and frozen JSON stay unchanged. The compatibility floor becomes 10; older broad-permission writers must remain stopped.
 
 Grant the restricted runtime role schema usage, sequence usage, SELECT on schema metadata, normal DML on application tables, and SELECT/INSERT on `board_events`. Direct event UPDATE/DELETE must remain unavailable; whole-board deletion uses the existing audited referential cascade. Phase 7 verified schema checks, reads, card/assignment writes and event insertion with a restricted role, and verified that direct history UPDATE/DELETE privileges were absent. Use schema-owner credentials only for migrations/grants.
 

@@ -142,20 +142,20 @@ def apply_in_transaction(db, path, board_id, user, batch, *, source='user', acti
             wrote = True
             continue
         if op.type == 'create_card':
-            if card_record(db, board_id, op.id):
-                conflict(card_record(db, board_id, op.id))
+            if existing := card_record(db, board_id, op.id):
+                conflict(existing)
             db.execute('''INSERT INTO cards (board_id,id,column_id,title,details,position,created_by,created_at,updated_at)
                 VALUES (?,?,?,?,?,0,?,?,?)''', (board_id, op.id, op.column_id, op.title, op.details, user.id, now, now))
             place_card(db, board_id, op.id, op.column_id, op.position)
             record(op, None, card_snapshot(db, board_id, op.id))
             wrote = True
             continue
-        card = card_record(db, board_id, op.id)
+        card = policy_card
         if card is None:
             raise HTTPException(404, 'Card not found; create it before referencing it')
         if (card['deleted_at'] is not None) != (op.type == 'restore_card'):
             conflict(card, 'This card is deleted' if card['deleted_at'] is not None else 'This card is already live')
-        before = card_snapshot(db, board_id, op.id)
+        before = policy_card
         if op.type == 'update_card':
             db.execute('UPDATE cards SET title = ?, details = ? WHERE board_id = ? AND id = ?',
                        (op.title if op.title is not None else card['title'],
@@ -209,7 +209,6 @@ def apply_in_transaction(db, path, board_id, user, batch, *, source='user', acti
 def apply_operations(board_id: BoardId, batch: OperationBatch, user: CurrentUser, path: DatabasePath):
     with connection(path) as db:
         begin_write(db, path)
-        check_board_access(db, path, board_id, user.id)
         result = apply_in_transaction(db, path, board_id, user, batch)
         db.commit()
     return result

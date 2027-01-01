@@ -1,4 +1,4 @@
-import { BoardApiError, type BoardState } from './board-api';
+import { readBoardApiError, type BoardState } from './board-api';
 
 export type HistoryStep = { group_id: string; source: 'user' | 'assistant'; operation: string; count: number };
 export type UndoState = { undo: HistoryStep | null; redo: HistoryStep | null };
@@ -12,12 +12,7 @@ export type DeletedPage = { items: DeletedCard[]; next_cursor: DeletedCursor | n
 async function request<T>(path: string, method = 'GET', data?: object): Promise<T> {
   const response = await fetch(`/api/${path}`, { method, credentials: 'same-origin', cache: 'no-store',
     ...(data ? { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data) } : {}) });
-  if (!response.ok) {
-    const payload = await response.json().catch(() => null);
-    const detail = payload?.detail;
-    throw new BoardApiError(response.status, response.headers.get('Retry-After'), detail?.current,
-      typeof detail === 'string' ? detail : typeof detail?.message === 'string' ? detail.message : undefined);
-  }
+  if (!response.ok) throw await readBoardApiError(response);
   return response.json();
 }
 export async function restoreHistoryValues(id: number, seq: number, cardId: string) {

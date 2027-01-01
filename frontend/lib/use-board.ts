@@ -1,9 +1,8 @@
 "use client";
-import { restoreHistoryValues } from "./history-api";
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { BoardApiError, rateLimitMessage, loadBoard, loadSequence, saveBoard, applyOperations, type BoardState } from './board-api';
-import { getUndoState, changeHistory, type UndoState } from './history-api';
+import { getUndoState, changeHistory, restoreHistoryValues, type UndoState } from './history-api';
 import { deriveOperations, type Operation } from './operations';
 import { optimisticColumns } from './optimistic';
 import type { Column } from './board';

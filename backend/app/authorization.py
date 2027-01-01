@@ -1,5 +1,6 @@
 """The single deny-by-default policy. Inputs are server-loaded, never client roles."""
 from fastapi import HTTPException
+from app.models import COLUMN_IDS
 
 OWNER_ACTIONS = {'manage_board', 'rename_column', 'restore_history', 'request_transfer'}
 READ_ACTIONS = {'view', 'view_history', 'view_people'}
@@ -67,11 +68,33 @@ def require_authorized(actor, action, board, card=None, **kwargs):
         raise HTTPException(404 if board['role'] == 'outsider' else 403, reason)
 
 
-def card_actions(actor, board, card):
-    result = {}
-    for action in ('update_card', 'delete_card', 'restore_card'):
-        reason = authorize(actor, action, board, card)
-        result[action] = {'allowed': reason is None, 'reason': reason}
-    result['move_to'] = {column: {'allowed': (reason := authorize(actor, 'move_card', board, card, target_column=column)) is None, 'reason': reason}
-                         for column in ('backlog', 'todo', 'in-progress', 'review', 'done')}
+def assignable_user_ids(db, board_id):
+    return [row['user_id'] for row in db.execute('''SELECT user_id FROM boards WHERE id = ?
+        UNION SELECT user_id FROM board_memberships WHERE board_id = ? AND role = 'member' ''',
+        (board_id, board_id))]
+
+
+def permission_result(actor, action, board, card=None, **kwargs):
+    reason = authorize(actor, action, board, card, **kwargs)
+    return {'allowed': reason is None, 'reason': reason}
+
+
+def card_actions(actor, board, card, *, candidate_ids=None):
+    result = {action: permission_result(actor, action, board, card)
+              for action in ('update_card', 'delete_card', 'restore_card')}
+    result['move_to'] = {column: permission_result(actor, 'move_card', board, card, target_column=column)
+                         for column in COLUMN_IDS}
+    if candidate_ids is not None:
+        result['assign'] = {str(uid): permission_result(actor, 'assign', board, card, target_user=uid)
+                            for uid in candidate_ids}
+        result['unassign'] = {str(uid): permission_result(actor, 'unassign', board, card, target_user=uid)
+                              for uid in card['assignee_ids']}
+    return result
+
+
+def board_actions(actor, board):
+    result = {action: permission_result(actor, action, board)
+              for action in ('manage_board', 'rename_column', 'restore_history', 'leave', 'accept_transfer')}
+    result['create_in'] = {column: permission_result(actor, 'create_card', board, target_column=column)
+                           for column in COLUMN_IDS}
     return result

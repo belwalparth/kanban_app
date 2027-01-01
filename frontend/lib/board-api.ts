@@ -7,6 +7,11 @@ export type BoardSummary = { id: number; name: string; revision: number; role?: 
 export class BoardApiError extends Error {
   constructor(public status: number, public retryAfter?: string | null, public current?: unknown, public reason?: string) { super("Board request failed"); }
 }
+export async function readBoardApiError(response: Response): Promise<BoardApiError> {
+  const detail = (await response.json().catch(() => null))?.detail;
+  const reason = typeof detail === 'string' ? detail : typeof detail?.message === 'string' ? detail.message : undefined;
+  return new BoardApiError(response.status, response.headers.get('Retry-After'), detail?.current, reason);
+}
 export function rateLimitMessage(error: BoardApiError) {
   const seconds = Number(error.retryAfter);
   return Number.isFinite(seconds) && seconds > 0
@@ -15,7 +20,7 @@ export function rateLimitMessage(error: BoardApiError) {
 }
 export async function listBoards(): Promise<BoardSummary[]> {
   const response = await fetch("/api/boards", { credentials: "same-origin", cache: "no-store" });
-  if (!response.ok) throw new BoardApiError(response.status);
+  if (!response.ok) throw await readBoardApiError(response);
   return response.json();
 }
 export async function createBoard(name: string): Promise<BoardSummary> {
@@ -26,17 +31,17 @@ export async function renameBoard(id: number, name: string, revision: number): P
 }
 async function changeBoardMetadata(url: string, method: string, data: object): Promise<BoardSummary> {
   const response = await fetch(url, { method, credentials: "same-origin", headers: { "Content-Type": "application/json" }, body: JSON.stringify(data) });
-  if (!response.ok) throw new BoardApiError(response.status);
+  if (!response.ok) throw await readBoardApiError(response);
   return response.json();
 }
 export async function loadBoard(boardId: number): Promise<BoardState> {
   const response = await fetch(`/api/boards/${boardId}`, { credentials: "same-origin", cache: "no-store" });
-  if (!response.ok) throw new BoardApiError(response.status);
+  if (!response.ok) throw await readBoardApiError(response);
   return response.json();
 }
 export async function loadSequence(boardId: number): Promise<{ revision: number }> {
   const response = await fetch(`/api/boards/${boardId}/sequence`, { credentials: 'same-origin', cache: 'no-store' });
-  if (!response.ok) throw new BoardApiError(response.status);
+  if (!response.ok) throw await readBoardApiError(response);
   return response.json();
 }
 export async function saveBoard(state: BoardState, boardId: number, before: BoardState['board']): Promise<BoardState> {
@@ -48,9 +53,6 @@ export async function applyOperations(boardId: number, operations: Operation[]):
     method: "POST", credentials: "same-origin",
     headers: { "Content-Type": "application/json" }, body: JSON.stringify({ operations }),
   });
-  if (!response.ok) {
-    const detail = (await response.json().catch(() => null))?.detail;
-    throw new BoardApiError(response.status, response.headers.get('Retry-After'), detail?.current, typeof detail === 'string' ? detail : typeof detail?.message === 'string' ? detail.message : undefined);
-  }
+  if (!response.ok) throw await readBoardApiError(response);
   return response.json();
 }

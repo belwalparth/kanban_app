@@ -336,3 +336,25 @@ def test_removed_member_cannot_commit_an_already_waiting_undo(store, people, mon
             db.commit()
         assert pending.result(timeout=10).status_code == 404
     assert owner.get(url + '/cards/card').json()['deleted_at'] is None
+
+
+def test_board_read_queries_stay_bounded_as_cards_grow(store, people):
+    from app.normalization import read_normalized
+    users, (owner, member, viewer, outsider), bid, url = setup(people)
+    class CountedReads:
+        def __init__(self, db):
+            self.db, self.count = db, 0
+        def execute(self, *args):
+            self.count += 1
+            return self.db.execute(*args)
+    def measure():
+        with connection(store) as db:
+            counted = CountedReads(db)
+            state = read_normalized(counted, bid, actor_id=users[1].id)
+            return counted.count, state
+    small_count, _ = measure()
+    assert post(owner, url, *[create(f'bulk-{index}') for index in range(80)]).status_code == 200
+    large_count, state = measure()
+    assert sum(len(column.cards) for column in state.board.columns) == 80
+    assert large_count <= small_count + 2
+    assert all(card.allowed_actions['assign'][str(users[1].id)]['allowed'] for column in state.board.columns for card in column.cards)

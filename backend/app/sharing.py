@@ -2,7 +2,7 @@
 import secrets
 import time
 import uuid
-from typing import Annotated
+from typing import Annotated, Literal
 
 from fastapi import APIRouter, HTTPException, Request, Response
 from pydantic import StringConstraints, field_validator, Field
@@ -13,7 +13,6 @@ from app.models import BoardSummary, StrictModel
 from app.safety import consume_rate
 from app.events import append_event, remove_allocations
 from app.authorization import board_context, require_authorized
-from typing import Literal
 
 router = APIRouter(tags=["sharing"])
 INVITATION_LIFETIME = 7 * 24 * 60 * 60
