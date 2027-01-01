@@ -185,7 +185,7 @@ docker run --rm kanban:vercel-test
 
 The hosted target is Vercel with PostgreSQL. Source currently requires database schema 10 and configures a 240-second function limit. Application code and database schema must be released together with a verified backup and recovery plan.
 
-Production runs schema 10 at [kanban-app-seven-nu.vercel.app](https://kanban-app-seven-nu.vercel.app). The [release record](docs/SCHEMA10_RELEASE.md) documents the data-preserving upgrade, verification, recovery backups and remaining limitations. Future hosted migrations and deployments require explicit approval. Automatic Vercel deployment is disabled for `hardening-phase-*` branches.
+Production runs schema 10 at [kanban-app-seven-nu.vercel.app](https://kanban-app-seven-nu.vercel.app). The [release record](docs/SCHEMA10_RELEASE.md) documents the data-preserving upgrade, verification, recovery backups and remaining limitations. Future hosted migrations and deployments require explicit approval. Automatic Vercel deployment is disabled for `main` and `hardening-phase-*` branches; releases use explicit deployment commands.
 
 - [Release handover](docs/RELEASE_HANDOVER.md): remaining acceptance gates, known limitations, rollout, and rollback.
 - [Verification report](docs/HARDENING_PHASE7.md): actual test results, timeout changes, and code cleanup.

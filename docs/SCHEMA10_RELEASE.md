@@ -16,7 +16,9 @@ Released on 2027-01-01 after the user approved deployment and the data-preservin
 | Effective function timeout | 240 seconds |
 | Assistant provider limits | 150 seconds read, 180 seconds overall, ten seconds connect |
 
-The production build was staged with production settings and domain assignment skipped, then promoted without rebuilding after migration and verification. Python 3.14, Node 24, FastAPI, Fluid compute, backend root, static export and CSP finalization were verified. The clean source upload contained 162 files and excluded local secrets, backups and uncommitted edits. Automatic Git deployment remains disabled for `hardening-phase-*`.
+The production build was staged with production settings and domain assignment skipped, then promoted without rebuilding after migration and verification. Python 3.14, Node 24, FastAPI, Fluid compute, backend root, static export and CSP finalization were verified. The clean source upload contained 162 files and excluded local secrets, backups and uncommitted edits.
+
+The user subsequently requested that the completed commits be published on GitHub's `main` branch. The full release history was fast-forwarded onto `main`. Automatic Git deployment is disabled for `main` and `hardening-phase-*` in both Vercel configuration files, so publishing commits does not replace the accepted production build. Future releases use explicit deployment commands after approval.
 
 ## Preservation and database access
 
